@@ -1,0 +1,53 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-panel-900 text-slate-200 antialiased;
+    font-feature-settings: 'tnum' 1;
+  }
+
+  /* Scrollbar acorde al tema industrial */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    @apply bg-panel-900;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply bg-panel-600 rounded;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-slate-600;
+  }
+}
+
+@layer components {
+  /* Tarjeta base del dashboard */
+  .ind-card {
+    @apply bg-panel-800 border border-slate-700/60 rounded-lg shadow-panel;
+  }
+
+  .ind-label {
+    @apply text-[10px] font-mono uppercase tracking-[0.18em] text-slate-500;
+  }
+
+  /* Rejilla del terminal retro (scanlines CRT) */
+  .crt-scanlines {
+    background-image: repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.28) 0px,
+      rgba(0, 0, 0, 0.28) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+  }
+}

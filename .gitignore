@@ -1,0 +1,23 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+*.log
+
+# Artefactos de build (make clean)
+backend/static/
+build/
+bin/
+*.spec
+*.tsbuildinfo
+
+# Capturas y pruebas de trabajo: utiles en la maquina, ruido en el historial
+tmp/
+
+# Datos locales y secretos: nunca al repositorio
+backend/.secret_key
+infra/mosquitto/passwd
+backups/
+.env

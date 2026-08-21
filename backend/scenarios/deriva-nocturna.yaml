@@ -1,0 +1,24 @@
+key: deriva-nocturna
+name: Deriva nocturna
+summary: >-
+  El transmisor de presion se separa poco a poco del valor real, sin perder
+  calidad. El equipo tiene que darse cuenta cruzando senales, porque el dato
+  llega marcado como bueno.
+domains: [water]
+
+initial:
+  water:
+    level: 45.0
+
+faults:
+  - at: 45
+    kind: sensor_drift
+    domain: water
+    target: PT-102
+    magnitude: -0.5
+    note: PT-102 empieza a derivar medio bar por minuto
+
+  - at: 180
+    kind: link_latency
+    magnitude: 6
+    note: El enlace se atasca y los datos empiezan a llegar viejos

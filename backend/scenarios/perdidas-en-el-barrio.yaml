@@ -1,0 +1,32 @@
+key: perdidas-en-el-barrio
+name: El circuito que no cuadra
+summary: >-
+  El indice de perdidas del circuito lleva tres meses subiendo y nadie sabe de
+  quien es. Hay una fuga, un medidor frenado y una conexion directa repartidos
+  por el barrio, y las tres se parecen desde lejos: solo el minimo sostenido y
+  el balance de cada servicio las separan.
+domains: [water, energy]
+
+faults:
+  - at: 40
+    kind: fuga
+    target: conjunto
+    magnitude: 0.22
+    note: Alguien del barrio empieza a gastar agua sin abrir un grifo
+
+  - at: 150
+    kind: frenado
+    target: vivienda
+    magnitude: 0.45
+    note: Una lectura del circuito deja de cuadrar con lo que sale de la planta
+
+  - at: 260
+    kind: directa
+    target: comercio
+    magnitude: 0.9
+    note: El balance se abre otro punto y la punta no ha cambiado
+
+  - at: 380
+    kind: mudo
+    target: conjunto
+    note: Un medidor deja de responder. Ojo con contarlo como perdida

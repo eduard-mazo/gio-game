@@ -1,0 +1,11 @@
+key: broker-caido
+name: El broker se cae
+summary: >-
+  A mitad de turno el enlace se viene abajo. El centro de control ve los datos
+  envejecer y sus mandos dejan de entrar. Comunicaciones tiene que repararlo.
+domains: [water]
+
+faults:
+  - at: 90
+    kind: link_down
+    note: Caida del broker; el centro de control se queda a ciegas

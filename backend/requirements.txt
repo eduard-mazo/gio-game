@@ -1,0 +1,18 @@
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+websockets==14.1
+# Dependencia transitiva de FastAPI, pero contracts.py la usa de forma
+# directa como fuente unica de verdad del protocolo: se fija aparte.
+pydantic==2.13.4
+
+# --- Identidad -------------------------------------------------------------
+argon2-cffi==23.1.0        # hash de contrasenas (Argon2id)
+PyJWT==2.10.1              # tokens de acceso
+email-validator==2.2.0     # respalda a EmailStr en los contratos
+
+# --- Persistencia ----------------------------------------------------------
+# PostgreSQL: escrituras concurrentes, claves foraneas aplicadas siempre,
+# ALTER real y timestamptz con zona horaria. Se levanta con `make db-up`.
+SQLAlchemy[asyncio]==2.0.36
+asyncpg==0.30.0
+alembic==1.14.0

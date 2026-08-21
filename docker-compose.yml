@@ -1,0 +1,52 @@
+# Base de datos del proyecto.
+#
+# Puerto 5442 y nombre propio a proposito: en esta maquina ya hay otras
+# instancias de PostgreSQL (5432, 5433) de otros proyectos, y compartir una
+# es la forma mas rapida de migrar la base equivocada.
+#
+#   make db-up      levanta la base
+#   make db-down    la detiene (conserva los datos)
+#   make db-reset   la borra entera y vuelve a empezar
+
+services:
+  db:
+    image: postgres:17-bookworm
+    container_name: industrial-rpg-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: industrial
+      POSTGRES_PASSWORD: industrial
+      POSTGRES_DB: industrial_rpg
+      # Cotejo determinista: sin esto el orden de los indices depende de la
+      # configuracion regional de la maquina que creo el volumen.
+      POSTGRES_INITDB_ARGS: "--locale=C --encoding=UTF8"
+    ports:
+      - "5442:5432"
+    volumes:
+      - industrial_rpg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U industrial -d industrial_rpg"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  broker:
+    image: eclipse-mosquitto:2
+    container_name: industrial-rpg-broker
+    restart: unless-stopped
+    ports:
+      - "1885:1885"
+    volumes:
+      - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./infra/mosquitto/passwd:/mosquitto/config/passwd:ro
+    healthcheck:
+      # mosquitto_sub sale con codigo 0 en cuanto recibe algo; con -E se
+      # conforma con haberse suscrito, que es lo que interesa comprobar.
+      test: ["CMD", "mosquitto_sub", "-h", "localhost", "-p", "1885", "-u", "industrial",
+             "-P", "industrial-broker-2026", "-t", "$$SYS/#", "-E", "-W", "2"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+volumes:
+  industrial_rpg_data:

@@ -1,0 +1,20 @@
+key: madrugada-en-la-erm
+name: Madrugada en la ERM
+summary: >-
+  La demanda cae de golpe de madrugada y la presion de salida sube hacia el
+  corte. Mientras tanto el odorizador se agarrota: acepta las ordenes y no se
+  mueve.
+domains: [gas]
+
+faults:
+  - at: 60
+    kind: actuator_stuck
+    domain: gas
+    target: odorant_rate
+    note: FIC-204 agarrotado — acepta la orden y no se mueve
+
+  - at: 150
+    kind: sensor_stuck
+    domain: gas
+    target: TT-203
+    note: TT-203 congelado; parece una temperatura muy estable
