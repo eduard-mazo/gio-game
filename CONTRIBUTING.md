@@ -63,13 +63,18 @@ pasa el guarda `isServerMessage`, aunque venga de nuestro propio backend.
 ### 3.2 La simulación es determinista
 
 Paso fijo de 200 ms; el ruido de medida se siembra con `(semilla, ciclo, variable)`;
-las rutinas de los automatas del barrio con `(semilla, NIU, franja)` y sus averías
-espontáneas con `(semilla, NIU, día)`. Repetir una partida desde la semilla y la
-cinta tiene que dar el mismo resultado, porque de eso vive el debriefing.
+las rutinas de los automatas del barrio con `(semilla, NIU, franja)`, sus averías
+espontáneas con `(semilla, NIU, día)` y el sitio del valle en que cae cada acometida
+con `(semilla, NIU)`. Repetir una partida desde la semilla y la cinta tiene que dar
+el mismo resultado, porque de eso vive el debriefing.
 
 En consecuencia: nada de `random` sin sembrar, nada de `secrets`, nada de
 `datetime.now()` dentro de `step`, y nada de `dt` variable según la carga de la
 máquina.
+
+Las coordenadas del mapa no se guardan en ninguna tabla, y no hace falta: salen de
+la semilla y del NIU. Si algún día se persisten, hay que persistir las dos cosas o el
+mapa dejará de cuadrar con la partida que reproduce.
 
 ### 3.3 La física se toca en el modelo, no en el bucle
 

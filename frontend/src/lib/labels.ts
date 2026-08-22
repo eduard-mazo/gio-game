@@ -107,3 +107,21 @@ export function seatLabel(
 export function formatCode(code: string): string {
   return code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code
 }
+
+/**
+ * Cómo de mal está un índice de pérdidas.
+ *
+ * Los cortes son los de un circuito de distribución real: por debajo del
+ * 8 % casi todo es pérdida técnica y no hay a quién llamar; por encima del
+ * 20 % hay alguien detrás. Devuelve palabra además de color, porque un
+ * número sin criterio no es un indicador — y porque el color no distingue
+ * nada por sí solo.
+ *
+ * Vive aquí y no en un panel porque lo leen dos pantallas —el balance y el
+ * mapa— y dos umbrales distintos para lo mismo serían dos verdades.
+ */
+export function lossVerdict(index: number): { word: string; tone: string } {
+  if (index < 8) return { word: 'En rango', tone: 'text-signal-ok' }
+  if (index < 20) return { word: 'Fuera de rango', tone: 'text-signal-warn' }
+  return { word: 'Circuito perdido', tone: 'text-signal-alert' }
+}

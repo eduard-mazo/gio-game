@@ -37,6 +37,19 @@ export default {
           hurtado: '#c93c46',
           mudo: '#ad8412',
         },
+        // El mapa del valle. Va MAS oscuro que el panel a proposito: es un
+        // hueco en el escritorio, no una tarjeta encima de el, y lo que se
+        // dibuja sobre el son las mismas tres tintas del balance. La unica
+        // linea con derecho a color propio es el rio, porque orienta el
+        // plano — con el puesto no hace falta rosa de los vientos.
+        mapa: {
+          fondo: '#090d11',
+          ladera: '#16202a',
+          valle: '#0f1720',
+          rio: '#2c5c6b',
+          malla: '#1d2731',
+          hito: '#e6edf3',
+        },
         // El recibo del usuario del servicio. Es la unica pantalla del
         // simulador que NO es una consola: es un papel impreso sobre el
         // escritorio, y su paleta es la de una impresion a dos tintas —

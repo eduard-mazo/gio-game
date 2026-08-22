@@ -50,10 +50,13 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+import geo
 from contracts import (
     ApplianceView,
+    BarrioBalance,
     Domain,
     FrameLogEntry,
+    GeoPoint,
     HomeReading,
     MeterDemand,
     MeterState,
@@ -123,6 +126,12 @@ class Meter:
     niu: str
     home: Home
     slot_id: str | None
+    # Donde esta la acometida. Se decide al darla de entrada y no cambia:
+    # una casa no se muda a mitad de partida. Vive aqui y no en `Home`
+    # porque el barrio de la ciudad es asunto de la red de medida — al
+    # modelo fisico le da igual desde donde le llega el caudal.
+    barrio: str
+    point: geo.Point
     state: MeterState = MeterState.announced
     announced_at: datetime = field(default_factory=now)
     routed_at: datetime | None = None
@@ -143,6 +152,10 @@ class Meter:
     def topic(self, base: str) -> str:
         """Tema propio del medidor bajo la cabecera de la partida."""
         return f"{base}/{self.niu}"
+
+    @property
+    def barrio_label(self) -> str:
+        return geo.BY_KEY[self.barrio].label
 
 
 # --------------------------------------------------------------------------
@@ -219,7 +232,11 @@ class AmiRegistry:
         home = self.barrio.add(
             Home(niu=niu, name=name, premises=premises, is_bot=slot_id is None, seed=self.seed)
         )
-        meter = Meter(niu=niu, home=home, slot_id=slot_id)
+        # Sembrada con la semilla y el NIU, como el propio NIU: repetir la
+        # partida tiene que devolver el mismo mapa o el debriefing no puede
+        # comentar nada de lo que se vio en el.
+        zona, punto = geo.locate(niu, premises, self.seed)
+        meter = Meter(niu=niu, home=home, slot_id=slot_id, barrio=zona.key, point=punto)
         self.meters[niu] = meter
 
         self.publish(
@@ -228,6 +245,7 @@ class AmiRegistry:
                 "niu": niu,
                 "nombre": name,
                 "predio": premises,
+                "barrio": zona.label,
                 "tema": meter.topic(self.base_topic),
                 "servicios": [d.value for d in SERVICES],
                 "anuncio": meter.announced_at.isoformat(),
@@ -412,6 +430,9 @@ class AmiRegistry:
             decided_by=meter.decided_by,
             last_publish=meter.last_publish.isoformat() if meter.last_publish else None,
             silent=meter.silent,
+            barrio=meter.barrio,
+            barrio_label=meter.barrio_label,
+            location=GeoPoint(lat=meter.point.lat, lon=meter.point.lon),
             demand=[
                 MeterDemand(
                     domain=domain,
@@ -474,6 +495,73 @@ class AmiRegistry:
                     ),
                 )
             )
+        return out
+
+    def barrio_balance(self) -> list[BarrioBalance]:
+        """
+        El mismo balance, repartido por el valle.
+
+        Es la vista que convierte un indice en una direccion. Un 18 % de
+        perdida en el circuito no dice nada por si solo: puede ser medio
+        punto repartido por diecisiete barrios —que es perdida tecnica y no
+        tiene dueno— o puede estar entero en cuatro manzanas de Castilla,
+        que es una visita.
+
+        Los tres tramos suman lo entregado, con el mismo reparto y las
+        mismas palabras que la barra del panel. Que las dos pantallas digan
+        lo mismo con los mismos nombres no es cosmetico: si el mapa contara
+        distinto que la tabla, ninguna de las dos se podria creer.
+        """
+        out: list[BarrioBalance] = []
+        for domain in SERVICES:
+            por_barrio: dict[str, list[Meter]] = {}
+            for meter in self.meters.values():
+                por_barrio.setdefault(meter.barrio, []).append(meter)
+
+            filas: list[BarrioBalance] = []
+            for key, medidores in por_barrio.items():
+                delivered = sum(m.home.last_real[domain] for m in medidores)
+                measured = sum(
+                    m.home.last_measured[domain]
+                    for m in medidores
+                    if m.state == MeterState.authorized and not m.silent
+                )
+                unread = sum(
+                    m.home.last_real[domain]
+                    for m in medidores
+                    if m.state == MeterState.authorized and m.silent
+                )
+                # Lo que queda. Se calcula por resta y no sumando causas
+                # para que los tres tramos cierren exactamente contra lo
+                # entregado, que es la unica propiedad que hace legible una
+                # barra de proporcion.
+                missing = max(0.0, delivered - measured - unread)
+                zona = geo.BY_KEY[key]
+                filas.append(
+                    BarrioBalance(
+                        barrio=key,
+                        label=zona.label,
+                        location=GeoPoint(lat=zona.lat, lon=zona.lon),
+                        domain=domain,
+                        unit=UNITS[domain][0],
+                        delivered=round(delivered, 3),
+                        measured=round(measured, 3),
+                        missing=round(missing, 3),
+                        unread=round(unread, 3),
+                        index=(
+                            round(100.0 * (missing + unread) / delivered, 1)
+                            if delivered > 0.01
+                            else 0.0
+                        ),
+                        meters=len(medidores),
+                        authorized=sum(
+                            1 for m in medidores if m.state == MeterState.authorized
+                        ),
+                    )
+                )
+            # Peor primero: es el orden en que se recorre una hoja de ruta.
+            filas.sort(key=lambda f: (-f.index, f.barrio))
+            out.extend(filas)
         return out
 
     def appliance_views(self, meter: Meter) -> list[ApplianceView]:

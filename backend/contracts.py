@@ -749,6 +749,19 @@ class HomeFrame(Emitted):
     readings: list[HomeReading]
 
 
+class GeoPoint(Emitted):
+    """
+    Un punto del valle, en grados.
+
+    Latitud y longitud de verdad, no pixeles: quien reciba esto decide con
+    que proyeccion lo dibuja. Es lo que deja que el mapa del centro de
+    control se pueda cambiar entero sin tocar el servidor.
+    """
+
+    lat: float
+    lon: float
+
+
 class MeterDemand(Emitted):
     """Lo que un medidor entrega de un servicio: ahora, acumulado y de base."""
 
@@ -779,6 +792,12 @@ class MeterView(Emitted):
     last_publish: str | None = None
     # El equipo esta y la lectura no llega. No es perdida: es un hueco.
     silent: bool = False
+    # Donde esta la acometida. Un indice de perdidas es un numero; una fuga
+    # tiene direccion, y esto es lo unico de esta vista que la da. Es una
+    # colocacion verosimil dentro de un barrio real, no un levantamiento.
+    barrio: str
+    barrio_label: str
+    location: GeoPoint
     demand: list[MeterDemand] = Field(default_factory=list)
 
 
@@ -804,6 +823,37 @@ class ServiceBalance(Emitted):
     authorized: int
 
 
+class BarrioBalance(Emitted):
+    """
+    El mismo balance, pero de un barrio y un servicio.
+
+    Los tres tramos suman exactamente lo entregado, igual que en la barra
+    del panel, y llevan aqui los nombres de esa barra para que no haya dos
+    vocabularios para lo mismo:
+
+        measured   lo que conto un medidor autorizado y vivo
+        missing    todo lo demas que se entrego y nadie conto
+        unread     lo de un medidor autorizado que dejo de publicar
+
+    Ojo con `missing`: NO es `ServiceBalance.unmetered`, que solo cuenta
+    las acometidas sin alta. Aqui es el tramo entero, altas incluidas, que
+    es lo que hay que seguir para llegar a una direccion.
+    """
+
+    barrio: str
+    label: str
+    location: GeoPoint
+    domain: Domain
+    unit: str
+    delivered: float
+    measured: float
+    missing: float
+    unread: float
+    index: float
+    meters: int
+    authorized: int
+
+
 class AmiFrame(Emitted):
     """La consola de medida avanzada del centro de control."""
 
@@ -811,6 +861,10 @@ class AmiFrame(Emitted):
     base_topic: str
     meters: list[MeterView]
     balance: list[ServiceBalance]
+    # El mismo balance repartido por el valle. Va en esta trama y no en una
+    # propia porque son las mismas cifras a la misma cadencia: partirlo
+    # duplicaria el trafico para decir dos veces lo mismo.
+    barrios: list[BarrioBalance] = Field(default_factory=list)
 
 
 class EnrolmentFrame(Emitted):
@@ -905,6 +959,53 @@ class PremisesInfo(Emitted):
     energy_factor: float
     gas_factor: float
     water_factor: float
+
+
+class MapSite(Emitted):
+    """Una planta sobre el plano, con el motivo de estar donde esta."""
+
+    key: str
+    domain: Domain
+    label: str
+    note: str
+    location: GeoPoint
+
+
+class MapBarrio(Emitted):
+    """Un barrio del valle y su centro."""
+
+    key: str
+    label: str
+    location: GeoPoint
+
+
+class ValleyMap(Emitted):
+    """
+    El plano del valle: encuadre, contorno, rio, barrios y plantas.
+
+    Se sirve una vez por REST y no viaja en cada trama porque no cambia
+    nunca. Lo que cambia —quien consume y cuanto de eso se mide— llega por
+    el socket y se dibuja encima.
+
+    Son coordenadas, no un dibujo: ni rutas SVG ni pixeles. La pantalla
+    elige la proyeccion, y por eso el mismo plano vale para el mapa que hay
+    y para cualquier otro que venga despues.
+    """
+
+    label: str
+    # Que son estas coordenadas y que no. Viaja con el plano para que la
+    # advertencia no se quede en el codigo del servidor.
+    note: str
+    south: float
+    north: float
+    west: float
+    east: float
+    ridge: list[GeoPoint]
+    floor: list[GeoPoint]
+    river: list[GeoPoint]
+    river_label: str
+    barrios: list[MapBarrio]
+    sites: list[MapSite]
 
 
 class SelectProtocolCommand(Strict):
@@ -1444,6 +1545,8 @@ class SessionSurface(Strict):
     # que puede sufrir una. Los dos son catalogos de solo lectura.
     premises: PremisesInfo
     home_fault: HomeFaultInfo
+    # El plano del valle sobre el que se dibuja la medida avanzada.
+    valle: ValleyMap
 
 
 # ---------------------------------------------------------------------------

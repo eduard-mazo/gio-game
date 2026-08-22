@@ -22,6 +22,7 @@ import ControlPanel from '../components/ControlPanel.vue'
 import GioPanel from '../components/GioPanel.vue'
 import ProcessPanel from '../components/ProcessPanel.vue'
 import SeatPicker from '../components/SeatPicker.vue'
+import ValleyPanel from '../components/ValleyPanel.vue'
 import type { Domain, Premises, Role } from '../contracts'
 import { ROLE_LABELS, formatCode, seatLabel } from '../lib/labels'
 import { useSessionStore } from '../stores/session'
@@ -71,7 +72,7 @@ const isConsumer = computed(() => session.mySlot?.role === 'consumer')
  * mira hacia atras y las otras dos miran a lo que esta pasando. Tambien se
  * llega a el andando, en el armario GIO-01 de la sala.
  */
-type SeatView = 'room' | 'panel' | 'gio' | 'ami' | 'altas'
+type SeatView = 'room' | 'panel' | 'gio' | 'ami' | 'mapa' | 'altas'
 const seatView = ref<SeatView>(
   (localStorage.getItem('irs.seatView') as SeatView | null) ?? 'room',
 )
@@ -87,7 +88,7 @@ watch(seatView, (v) => localStorage.setItem('irs.seatView', v))
 const seatViews = computed<readonly SeatView[]>(() => {
   // El barrio es una vista más, no un panel escondido: el centro de control
   // tiene su balance de pérdidas y comunicaciones, su cola de altas.
-  if (isControlCentre.value) return ['room', 'panel', 'ami', 'gio'] as const
+  if (isControlCentre.value) return ['room', 'panel', 'ami', 'mapa', 'gio'] as const
   if (isCommsOperator.value) return ['room', 'panel', 'altas'] as const
   if (isConsumer.value) return [] as const
   return ['room', 'panel'] as const
@@ -105,6 +106,7 @@ const VIEW_LABELS: Record<SeatView, string> = {
   panel: 'Panel',
   gio: 'GIO',
   ami: 'Barrio',
+  mapa: 'Valle',
   altas: 'Altas',
 }
 
@@ -115,6 +117,7 @@ void session.connect(code)
 void session.loadFaultCatalogue()
 void session.loadPremisesCatalogue()
 void session.loadHomeFaultCatalogue()
+void session.loadValleyMap()
 
 /** Vuelve al vestíbulo cuando el anfitrión cierra la partida. */
 watch(
@@ -466,6 +469,14 @@ const statusLabel: Record<string, string> = {
                qué falta por cuadrar. -->
           <AmiPanel
             v-else-if="seatView === 'ami'"
+            :frame="session.ami"
+            @authorize="session.authorizeMeter"
+          />
+          <!-- El mismo balance, sobre el valle: el panel dice cuánto se
+               pierde y el mapa dice dónde ir a buscarlo. -->
+          <ValleyPanel
+            v-else-if="seatView === 'mapa'"
+            :map="session.valleyMap"
             :frame="session.ami"
             @authorize="session.authorizeMeter"
           />

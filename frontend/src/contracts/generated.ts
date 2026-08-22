@@ -649,6 +649,7 @@ export interface AmiFrame {
   base_topic: string;
   meters: MeterView[];
   balance: ServiceBalance[];
+  barrios: BarrioBalance[];
 }
 /**
  * Un medidor visto desde la cabecera.
@@ -667,7 +668,21 @@ export interface MeterView {
   decided_by: string | null;
   last_publish: string | null;
   silent: boolean;
+  barrio: string;
+  barrio_label: string;
+  location: GeoPoint;
   demand: MeterDemand[];
+}
+/**
+ * Un punto del valle, en grados.
+ *
+ * Latitud y longitud de verdad, no pixeles: quien reciba esto decide con
+ * que proyeccion lo dibuja. Es lo que deja que el mapa del centro de
+ * control se pueda cambiar entero sin tocar el servidor.
+ */
+export interface GeoPoint {
+  lat: number;
+  lon: number;
 }
 /**
  * Lo que un medidor entrega de un servicio: ahora, acumulado y de base.
@@ -697,6 +712,35 @@ export interface ServiceBalance {
   index: number;
   unmetered: number;
   silent: number;
+  meters: number;
+  authorized: number;
+}
+/**
+ * El mismo balance, pero de un barrio y un servicio.
+ *
+ * Los tres tramos suman exactamente lo entregado, igual que en la barra
+ * del panel, y llevan aqui los nombres de esa barra para que no haya dos
+ * vocabularios para lo mismo:
+ *
+ *     measured   lo que conto un medidor autorizado y vivo
+ *     missing    todo lo demas que se entrego y nadie conto
+ *     unread     lo de un medidor autorizado que dejo de publicar
+ *
+ * Ojo con `missing`: NO es `ServiceBalance.unmetered`, que solo cuenta
+ * las acometidas sin alta. Aqui es el tramo entero, altas incluidas, que
+ * es lo que hay que seguir para llegar a una direccion.
+ */
+export interface BarrioBalance {
+  barrio: string;
+  label: string;
+  location: GeoPoint;
+  domain: Domain;
+  unit: string;
+  delivered: number;
+  measured: number;
+  missing: number;
+  unread: number;
+  index: number;
   meters: number;
   authorized: number;
 }
@@ -921,6 +965,7 @@ export interface SessionSurface {
   command_entry: CommandLogEntry;
   premises: PremisesInfo;
   home_fault: HomeFaultInfo;
+  valle: ValleyMap;
 }
 /**
  * Puesto que se pide ocupar.
@@ -1048,6 +1093,49 @@ export interface HomeFaultInfo {
   name: string;
   service: string;
   symptom: string;
+}
+/**
+ * El plano del valle: encuadre, contorno, rio, barrios y plantas.
+ *
+ * Se sirve una vez por REST y no viaja en cada trama porque no cambia
+ * nunca. Lo que cambia —quien consume y cuanto de eso se mide— llega por
+ * el socket y se dibuja encima.
+ *
+ * Son coordenadas, no un dibujo: ni rutas SVG ni pixeles. La pantalla
+ * elige la proyeccion, y por eso el mismo plano vale para el mapa que hay
+ * y para cualquier otro que venga despues.
+ */
+export interface ValleyMap {
+  label: string;
+  note: string;
+  south: number;
+  north: number;
+  west: number;
+  east: number;
+  ridge: GeoPoint[];
+  floor: GeoPoint[];
+  river: GeoPoint[];
+  river_label: string;
+  barrios: MapBarrio[];
+  sites: MapSite[];
+}
+/**
+ * Un barrio del valle y su centro.
+ */
+export interface MapBarrio {
+  key: string;
+  label: string;
+  location: GeoPoint;
+}
+/**
+ * Una planta sobre el plano, con el motivo de estar donde esta.
+ */
+export interface MapSite {
+  key: string;
+  domain: Domain;
+  label: string;
+  note: string;
+  location: GeoPoint;
 }
 /**
  * Agrupa los modelos de GIO para el generador de tipos.

@@ -34,6 +34,7 @@ import {
   type SessionClientCommand,
   type SessionView,
   type SlotView,
+  type ValleyMap,
   type WsTicketResponse,
 } from '../contracts'
 import { useAuthStore } from './auth'
@@ -128,6 +129,13 @@ export const useSessionStore = defineStore('session', () => {
   const homeFaultCatalogue = ref<HomeFaultInfo[]>([])
   /** Escenarios disponibles, para elegir al crear la partida. */
   const scenarioCatalogue = ref<ScenarioInfo[]>([])
+  /**
+   * El plano del valle. Se pide una vez y no cambia en toda la partida.
+   *
+   * No viene por el socket porque el contorno del valle no se mueve:
+   * mandarlo con cada trama sería repetirlo cinco veces por segundo.
+   */
+  const valleyMap = ref<ValleyMap | null>(null)
   const status = ref<SessionLinkStatus>('offline')
   const entries = ref<RoomEntry[]>([])
   const lastError = ref<string | null>(null)
@@ -204,6 +212,11 @@ export const useSessionStore = defineStore('session', () => {
   async function loadPremisesCatalogue(): Promise<void> {
     if (premisesCatalogue.value.length) return
     premisesCatalogue.value = await apiFetch<PremisesInfo[]>('/api/sessions/catalogue/premises')
+  }
+
+  async function loadValleyMap(): Promise<void> {
+    if (valleyMap.value) return
+    valleyMap.value = await apiFetch<ValleyMap>('/api/sessions/catalogue/valle')
   }
 
   async function loadHomeFaultCatalogue(): Promise<void> {
@@ -522,6 +535,8 @@ export const useSessionStore = defineStore('session', () => {
     premisesCatalogue,
     homeFaultCatalogue,
     scenarioCatalogue,
+    valleyMap,
+    loadValleyMap,
     loadFaultCatalogue,
     loadPremisesCatalogue,
     loadHomeFaultCatalogue,

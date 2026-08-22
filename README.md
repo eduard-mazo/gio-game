@@ -1078,6 +1078,44 @@ Los cortes del veredicto son los de un circuito de distribución real: por
 debajo del 8 % casi todo es pérdida técnica y no hay a quién llamar; por
 encima del 20 % hay alguien detrás.
 
+### El valle: el mismo balance, con dirección
+
+El índice contesta **cuánto**. La vista «Valle» del centro de control contesta
+la otra mitad, que es la que mueve a alguien de la silla: **a dónde mando la
+cuadrilla**. Un 18 % repartido por diecisiete barrios es pérdida técnica y no
+tiene dueño; el mismo 18 % apretado en cuatro manzanas de Castilla es una
+visita.
+
+De la planta a cada barrio sale una banda cuyo **ancho es lo entregado** y
+cuyo **núcleo macizo es lo medido**. La vaina hueca que queda entre los dos es
+la pérdida, y su tinta dice de qué es: roja, consumo que nadie contó —visita—;
+ocre, un medidor que dejó de publicar —antena—. Se sigue la vaina más gorda.
+
+Un medidor **anunciado no sale en el mapa**, por la misma razón por la que no
+sale en la trama: para la cabecera todavía no existe. Aparece en el instante en
+que comunicaciones lo enruta, como un cuadro hueco de trazo discontinuo, y se
+autoriza ahí mismo. El descubrimiento pasa en el mapa.
+
+Sobre las coordenadas, tres cosas que conviene tener claras:
+
+- **Los barrios son reales** y están donde están —Castilla al noroccidente,
+  Guayabal en el corredor industrial, El Poblado al sur—, y el tipo de predio
+  decide en cuáles puede caer: una industria no aterriza en El Poblado.
+- **El punto exacto está inventado**, y las tres plantas están puestas donde
+  iría una planta así, no donde están las de la empresa de servicios de
+  Medellín. La pantalla lo dice, no solo el código: un mapa que aparenta ser
+  catastral se acabaría leyendo como dato de campo.
+- **Va sembrado con `(semilla, NIU)`**, igual que el propio NIU. Repetir una
+  partida devuelve el mismo mapa; si no, la única pantalla que dice *dónde*
+  sería la única que el debriefing no podría revisar.
+
+El plano —contorno, río, barrios y plantas— se sirve una vez por REST
+(`/api/sessions/catalogue/valle`) y son **coordenadas, no un dibujo**: ni rutas
+SVG ni píxeles. La proyección vive entera en `frontend/src/lib/valle.ts`, que
+es la costura por la que se cambia el mapa sin tocar el servidor. No hay
+teselas ni mapa de terceros: la SPA sigue arrancando sin internet y el CSP de
+`hardening.py` sigue siendo `default-src 'self'`.
+
 ### MQTT: la cabecera es otro cliente del mismo bus
 
 ```
@@ -1962,6 +2000,7 @@ industrial-rpg-system/
 │   ├── tickets.py            # Vales de admisión a los WebSockets
 │   ├── bus.py                # Barra de señales, calidad y enlace directo
 │   ├── ami.py                # Red de medida: medidores, altas y balance de pérdidas
+│   ├── geo.py                # El valle de Aburrá: barrios, plantas y dónde cae cada acometida
 │   ├── gio.py                # Historiador, consulta y APIs publicadas
 │   ├── protocols/
 │   │   ├── base.py           # Interfaz común y configuración declarada
@@ -2019,7 +2058,8 @@ industrial-rpg-system/
         │   ├── plantLayouts.ts            # Disposición de cada nave y cada sala
         │   ├── plantDiagrams.ts           # P&ID y unifilar de cada proceso, como tabla
         │   ├── diagramReadings.ts         # La tinta y la lectura, comunes a los dos planos
-        │   └── plantSprites.ts            # Texturas procedurales (sin imágenes)
+        │   ├── plantSprites.ts            # Texturas procedurales (sin imágenes)
+        │   └── valle.ts                   # De grados a pantalla: la proyección del mapa
         ├── stores/
         │   ├── auth.ts                    # Sesión (token solo en memoria)
         │   └── session.ts                 # Estado de la partida + su WebSocket
@@ -2058,6 +2098,7 @@ industrial-rpg-system/
             ├── HomePanel.vue               # El recibo del usuario: la única pantalla que no es consola
             ├── MeterRegister.vue           # Ruedas de ciclómetro, la última en rojo
             ├── AmiPanel.vue                # Medida avanzada: altas, balance y acometidas
+            ├── ValleyPanel.vue             # El valle: dónde está lo que no se mide
             ├── EnrolmentQueue.vue          # Cola de altas y monitor de la red de medida
             ├── RoleGuide.vue               # La cartilla del puesto, con el sobre del guion
             ├── HintTip.vue                 # Emergente accesible: dice por qué, no qué

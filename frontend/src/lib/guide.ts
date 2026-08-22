@@ -137,6 +137,10 @@ export const ROLE_GUIDE: Record<Role, Briefing> = {
         why: 'No son pérdida: son lectura que falta. Confundirlos manda al inspector al sitio equivocado.',
       },
       {
+        tag: 'La vaina más gorda',
+        why: 'En la vista Valle. El índice dice cuánto se pierde; el mapa, en qué barrio. Sin eso no hay a quién mandar.',
+      },
+      {
         tag: 'Acuse de mando',
         why: 'Un mando nunca falla en silencio. Si no dice «entregado», no entró.',
       },
@@ -314,6 +318,10 @@ export const TIPS: Record<string, string> = {
   'ami.authorize':
     'Autorizar hace que sus lecturas cuenten en el balance. Rechazar no corta nada: ' +
     'deja el mismo consumo sin medir.',
+  'mapa.banda':
+    'El ancho de cada banda es lo que la planta entregó a ese barrio; el núcleo ' +
+    'macizo, lo que se midió. La vaina hueca es la diferencia, y es lo que hay ' +
+    'que ir a buscar. Sigue la más gorda.',
   'ami.topic':
     'El tema MQTT propio de este medidor. Bajo él publica su lectura, esté ' +
     'autorizado o no.',

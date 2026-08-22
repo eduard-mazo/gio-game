@@ -19,7 +19,7 @@ import { computed } from 'vue'
 
 import HintTip from './HintTip.vue'
 import type { AmiFrame, Domain, MeterView, ServiceBalance } from '../contracts'
-import { DOMAIN_LABELS, METER_STATE_LABELS } from '../lib/labels'
+import { DOMAIN_LABELS, METER_STATE_LABELS, lossVerdict as verdict } from '../lib/labels'
 
 const props = defineProps<{ frame: AmiFrame | null }>()
 const emit = defineEmits<{ (e: 'authorize', niu: string, allow: boolean): void }>()
@@ -90,19 +90,6 @@ function widths(b: ServiceBalance): { medido: number; sinMedida: number; mudo: n
   }
 }
 
-/**
- * Cómo de mal está el índice.
- *
- * Los cortes son los de un circuito de distribución real: por debajo del 8 %
- * casi todo es pérdida técnica y no hay a quién llamar; por encima del 20 %
- * hay alguien detrás. Devuelve palabra además de color, porque un número sin
- * criterio no es un indicador.
- */
-function verdict(index: number): { word: string; tone: string } {
-  if (index < 8) return { word: 'En rango', tone: 'text-signal-ok' }
-  if (index < 20) return { word: 'Fuera de rango', tone: 'text-signal-warn' }
-  return { word: 'Circuito perdido', tone: 'text-signal-alert' }
-}
 </script>
 
 <template>

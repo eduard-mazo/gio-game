@@ -1,13 +1,15 @@
 """
 El barrio y la red de medida, sin servidor y sin partida.
 
-Se prueban cuatro cosas, y las cuatro son la misma:
+Se prueban cinco cosas, y las cinco son la misma:
 
   1. lo real y lo medido son dos numeros, y cada averia los separa de una
      forma distinta;
   2. el consumo entra de verdad en la fisica de los tres dominios;
   3. el expediente de alta va en un solo sentido y cada paso es de alguien;
-  4. rechazar un alta no ahorra un metro cubico: lo convierte en perdida.
+  4. rechazar un alta no ahorra un metro cubico: lo convierte en perdida;
+  5. cada acometida cae en un sitio, siempre el mismo, y los tres tramos
+     del balance de ese sitio cierran contra lo que se entrego alli.
 
     make ami-test        # o bien:  python ami_test.py
 """
@@ -16,6 +18,7 @@ from __future__ import annotations
 
 import sys
 
+import geo
 from ami import AmiRegistry
 from contracts import Domain, MeterState
 from engine.energy import Substation
@@ -328,6 +331,116 @@ def test_el_barrio_es_repetible() -> None:
     print(f"  repeticion    semilla 31 identica ({len(a[2])} averias solas), 32 distinta")
 
 
+
+
+def test_cada_acometida_cae_donde_le_toca() -> None:
+    """
+    El mapa es repetible y el reparto no es al azar del todo.
+
+    Dos cosas, y las dos son la misma que sostiene el resto del modulo. La
+    primera: misma semilla y mismo NIU, mismo punto — si el barrio saltara
+    entre dos ejecuciones de la misma partida, el debriefing no podria
+    comentar la unica pantalla que dice DONDE. La segunda: una industria no
+    aterriza en El Poblado. La forma de las perdidas tiene que parecerse a
+    la forma de la ciudad o el mapa es un adorno.
+    """
+    a = geo.locate("4471000001", "industria", 77)
+    b = geo.locate("4471000001", "industria", 77)
+    c = geo.locate("4471000001", "industria", 78)
+
+    check(a == b, "misma semilla y mismo NIU tienen que dar el mismo punto")
+    check(a[0].key != c[0].key or a[1] != c[1], "dos semillas no pueden dar lo mismo")
+
+    for premises in ("vivienda", "conjunto", "comercio", "industria"):
+        for i in range(60):
+            zona, punto = geo.locate(f"90000000{i:02d}", premises, 5)
+            check(
+                premises in zona.premises,
+                f"un predio «{premises}» no puede caer en {zona.label}",
+            )
+            check(
+                geo.inside_frame(punto),
+                f"{zona.label} se sale del encuadre: {punto}",
+            )
+
+    check(
+        all(geo.inside_frame(geo.Point(z.lat, z.lon)) for z in geo.BARRIOS),
+        "hay un barrio fuera del encuadre",
+    )
+    check(
+        all(geo.inside_frame(geo.Point(s.lat, s.lon)) for s in geo.SITES),
+        "hay una planta fuera del encuadre",
+    )
+    check(len(geo.SITE_BY_DOMAIN) == 3, "tiene que haber una planta por servicio")
+    print(f"  mapa          {len(geo.BARRIOS)} barrios repetibles, 3 plantas, reparto por predio")
+
+
+def test_el_balance_del_barrio_cierra_contra_lo_entregado() -> None:
+    """
+    Los tres tramos suman lo entregado, barrio a barrio.
+
+    Es la propiedad que hace legible una barra de proporcion, y en el mapa
+    es la que hace legible el grosor de una banda: si los tramos no
+    cerraran, la vaina de perdida no seria «lo que falta por medir» sino un
+    numero suelto pintado encima de una linea.
+
+    Y la suma de los barrios tiene que dar el balance del circuito: dos
+    pantallas que cuentan distinto no se pueden creer ninguna de las dos.
+    """
+    n = barrio(seed=44)
+    reg = AmiRegistry(session_code="MAPA", seed=44, barrio=n)
+    reg.seed_bots(6)
+
+    # Un rechazado, un mudo y un frenado: los tres tramos con algo dentro.
+    medidores = list(reg.meters.values())
+    for m in medidores:
+        reg.route(m.niu)
+    for m in medidores[2:]:
+        reg.decide(m.niu, True, "instructor")
+    reg.decide(medidores[0].niu, False, "instructor")
+    medidores[3].home.faults["mudo"] = 1.0
+    medidores[4].home.faults["frenado"] = 0.40
+
+    settle(n, 90.0)
+
+    filas = reg.barrio_balance()
+    check(bool(filas), "el balance por barrio no puede venir vacio")
+
+    for fila in filas:
+        suma = fila.measured + fila.missing + fila.unread
+        check(
+            abs(suma - fila.delivered) < 0.05,
+            f"{fila.label}/{fila.domain.value}: los tramos suman {suma:.3f} "
+            f"y se entregaron {fila.delivered:.3f}",
+        )
+
+    for servicio in reg.balance():
+        del_barrios = sum(f.delivered for f in filas if f.domain == servicio.domain)
+        med_barrios = sum(f.measured for f in filas if f.domain == servicio.domain)
+        check(
+            abs(del_barrios - servicio.delivered) < 0.05,
+            f"{servicio.domain.value}: el mapa entrega {del_barrios:.3f} y el "
+            f"panel {servicio.delivered:.3f}",
+        )
+        check(
+            abs(med_barrios - servicio.measured) < 0.05,
+            f"{servicio.domain.value}: el mapa mide {med_barrios:.3f} y el "
+            f"panel {servicio.measured:.3f}",
+        )
+
+    # La hoja de ruta se recorre de peor a mejor.
+    for servicio in reg.balance():
+        indices = [f.index for f in filas if f.domain == servicio.domain]
+        check(indices == sorted(indices, reverse=True), "la hoja de ruta va desordenada")
+
+    vista = reg.meter_view(medidores[0])
+    check(vista.barrio in geo.BY_KEY, "el medidor tiene que llevar su barrio a la vista")
+    check(vista.barrio_label == geo.BY_KEY[vista.barrio].label, "rotulo de barrio mal")
+
+    zonas = {f.barrio for f in filas}
+    print(f"  barrios       {len(zonas)} con acometidas, tramos cerrados contra el panel")
+
+
 TESTS = [
     test_lo_real_y_lo_medido_se_separan_de_tres_maneras,
     test_la_fuga_se_ve_en_el_minimo_sostenido_y_no_en_la_punta,
@@ -336,6 +449,8 @@ TESTS = [
     test_el_alta_va_en_un_solo_sentido,
     test_rechazar_no_ahorra_nada_lo_convierte_en_perdida,
     test_el_barrio_es_repetible,
+    test_cada_acometida_cae_donde_le_toca,
+    test_el_balance_del_barrio_cierra_contra_lo_entregado,
 ]
 
 

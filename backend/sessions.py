@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ami import AmiRegistry, STATE_WORD
 from auth import CurrentUser, DbSession
 from bus import AlarmBook, DirectLink, control_frame, event, sample_process
+from geo import map_view
 from protocols import DEFAULT_PROTOCOL, PROTOCOLS, BaseLink, catalogue, create
 from contracts import (
     AckAlarmCommand,
@@ -46,6 +47,7 @@ from contracts import (
     Premises,
     PremisesInfo,
     RouteMeterCommand,
+    ValleyMap,
     SetApplianceCommand,
     RetuneAlarmCommand,
     ActuateCommand,
@@ -630,6 +632,7 @@ async def _push_ami(session_id: str) -> None:
             if m.state != MeterState.announced
         ],
         balance=ami.balance(),
+        barrios=ami.barrio_balance(),
     )
     for slot_id in set(room.control_slots.values()):
         await hub.send_to_slot(session_id, slot_id, frame)
@@ -1047,6 +1050,18 @@ async def premises_catalogue() -> list[PremisesInfo]:
         )
         for spec in PREMISES.values()
     ]
+
+
+@router.get("/catalogue/valle", response_model=ValleyMap)
+async def valley_map() -> ValleyMap:
+    """
+    El plano sobre el que el centro de control dibuja la medida avanzada.
+
+    Va por REST y no por el socket porque no cambia nunca: mandarlo en cada
+    trama seria repetir el contorno del valle cinco veces por segundo para
+    decir lo mismo.
+    """
+    return map_view()
 
 
 @router.get("/catalogue/home-faults", response_model=list[HomeFaultInfo])
