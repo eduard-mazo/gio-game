@@ -113,6 +113,8 @@ class Site:
     key: str
     domain: Domain
     label: str
+    # El mismo sitio en una palabra, para cuando el plano se dibuja pequeno.
+    short: str
     note: str
     lat: float
     lon: float
@@ -127,6 +129,7 @@ SITES: tuple[Site, ...] = (
         "piedrasblancas",
         Domain.water,
         "Potabilizadora Piedras Blancas",
+        "Piedras Blancas",
         "Sobre la ladera oriental. Entra al valle por gravedad, sin bombeo.",
         6.3020,
         -75.5000,
@@ -135,6 +138,7 @@ SITES: tuple[Site, ...] = (
         "copacabana",
         Domain.gas,
         "Estacion de regulacion Copacabana",
+        "Copacabana",
         "Puerta de entrada del gasoducto por el norte del valle.",
         6.3480,
         -75.5090,
@@ -143,6 +147,7 @@ SITES: tuple[Site, ...] = (
         "guayabal",
         Domain.energy,
         "Subestacion Guayabal",
+        "Guayabal",
         "En el corredor industrial de la margen occidental.",
         6.2064,
         -75.5930,
@@ -258,6 +263,7 @@ def map_view() -> ValleyMap:
                 key=s.key,
                 domain=s.domain,
                 label=s.label,
+                short=s.short,
                 note=s.note,
                 location=GeoPoint(lat=s.lat, lon=s.lon),
             )

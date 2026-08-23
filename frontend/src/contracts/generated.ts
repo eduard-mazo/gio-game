@@ -1134,6 +1134,7 @@ export interface MapSite {
   key: string;
   domain: Domain;
   label: string;
+  short: string;
   note: string;
   location: GeoPoint;
 }

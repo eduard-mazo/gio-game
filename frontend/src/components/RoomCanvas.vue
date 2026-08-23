@@ -596,7 +596,11 @@ defineExpose({ near })
       </div>
     </header>
 
-    <div class="relative min-h-[420px] flex-1">
+    <!-- El suelo de la escena se mide en altura de ventana, no en puntos
+           de ruptura de ancho: un movil apaisado es ancho y bajo, y con un
+           suelo fijo en pixeles el mando tactil se iba debajo del pliegue.
+           El tope en rem evita que en un monitor alto la escena crezca sola. -->
+      <div class="relative min-h-[min(30rem,58svh)] flex-1">
       <div ref="container" class="absolute inset-0 bg-panel-900" tabindex="0"></div>
 
       <TouchPad

@@ -197,7 +197,7 @@ const statusLabel: Record<string, string> = {
 </script>
 
 <template>
-  <div class="flex h-screen flex-col bg-panel-900">
+  <div class="flex h-[100dvh] flex-col bg-panel-900">
     <!-- Barra de la partida -->
     <nav
       class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-panel-800 px-5 py-2.5"
@@ -297,9 +297,25 @@ const statusLabel: Record<string, string> = {
       Partida en pausa — esperando al anfitrión
     </p>
 
-    <main class="grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+    <!--
+      En escritorio esto es una sala de control: varios paneles a la vez,
+      porque eso es una sala de control. En un movil no cabe, y encogerla es
+      lo que la rompia — el puesto se quedaba sin altura y el mando tactil
+      acababa cortado por el borde de su tarjeta.
+
+      En vertical se trata la pantalla como lo que el operario lleva de
+      verdad: un terminal de mano. El puesto ocupa la pantalla entera y el
+      equipo, el instructor y el registro quedan debajo, a un dedo de
+      distancia. La rejilla de dos columnas vuelve a partir de `lg`.
+    -->
+    <main
+      class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:overflow-hidden"
+    >
       <!-- Zona principal: sala de espera o planta -->
-      <section v-if="!running" class="ind-card flex min-h-0 flex-col overflow-hidden">
+      <section
+        v-if="!running"
+        class="ind-card flex min-h-[60svh] shrink-0 flex-col overflow-hidden lg:min-h-0 lg:shrink"
+      >
         <header class="shrink-0 border-b border-slate-700/60 bg-panel-700/60 px-4 py-2.5">
           <h2 class="font-mono text-xs uppercase tracking-[0.2em] text-slate-300">
             Sala de espera · {{ session.view?.slots.length ?? 0 }} en la mesa
@@ -401,7 +417,11 @@ const statusLabel: Record<string, string> = {
       </section>
 
       <!-- Partida en marcha: el puesto que ocupa esta butaca -->
-      <div v-else class="flex min-h-0 flex-1 flex-col gap-2">
+      <!-- El puesto manda: su altura la fija el suelo de su propia escena y
+           no una fraccion de pantalla, para que en apaisado el mando tactil
+           siga cayendo por encima del pliegue. Lo que asome del equipo por
+           debajo hace de aviso de que hay mas. -->
+      <div v-else class="flex shrink-0 flex-col gap-2 lg:min-h-0 lg:flex-1">
         <div v-if="seatViews.length > 1" class="flex shrink-0 justify-end">
           <div class="inline-flex rounded border border-slate-700 p-0.5">
             <button
@@ -510,10 +530,10 @@ const statusLabel: Record<string, string> = {
       </div>
 
       <!-- Columna derecha: quién está, averías y registro -->
-      <aside class="flex min-h-0 flex-col gap-4">
+      <aside class="flex shrink-0 flex-col gap-4 lg:min-h-0">
         <section
           class="ind-card flex flex-col overflow-hidden"
-          :class="running ? 'min-h-0 flex-1' : 'h-[220px] shrink-0'"
+          :class="running ? 'h-[220px] shrink-0 lg:h-auto lg:min-h-0 lg:flex-1' : 'h-[220px] shrink-0'"
         >
           <header
             class="flex shrink-0 items-center justify-between border-b border-slate-700/60 bg-panel-700/60 px-3 py-1.5"

@@ -11,10 +11,22 @@
  * sesenta veces por segundo y no hace falta que Vue se entere.
  */
 
-import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
+import { ref, type Ref } from 'vue'
 
-/** Radio util del joystick, en pixeles de pantalla. */
-const STICK_RADIUS = 44
+import { useCoarsePointer } from './usePointerMode'
+
+/**
+ * El pulgar, como fraccion del disco.
+ *
+ * De aqui sale TODO: el tamano del pulgar en la plantilla y el recorrido
+ * maximo aqui. Antes eran dos numeros sueltos —48 px de pulgar y 44 px de
+ * radio util sobre un disco de 112— y no cuadraban: el pulgar se salia del
+ * aro doce pixeles antes de llegar al tope. Con una sola razon no pueden
+ * volver a discrepar, y el disco puede cambiar de tamano con la pantalla
+ * sin que nadie recalcule nada.
+ */
+export const THUMB_RATIO = 0.42
+
 /** Por debajo de esto el pulgar cuenta como centrado. */
 const STICK_DEADZONE = 0.2
 
@@ -42,28 +54,29 @@ export function useTouchPad(onPointerMode?: (coarse: boolean) => void): TouchPad
   const thumbX = ref(0)
   const thumbY = ref(0)
   const held = ref(false)
-  const coarse = ref(false)
-
-  let query: MediaQueryList | null = null
+  const coarse = useCoarsePointer(onPointerMode)
 
   function read(ev: PointerEvent): void {
     const base = stickBase.value
     if (!base) return
 
     const r = base.getBoundingClientRect()
+    // El recorrido se mide del disco de verdad, no de una constante: asi el
+    // mando puede encoger en un movil apaisado y seguir respondiendo igual.
+    const travel = (r.width * (1 - THUMB_RATIO)) / 2
     let dx = ev.clientX - (r.left + r.width / 2)
     let dy = ev.clientY - (r.top + r.height / 2)
 
     const len = Math.hypot(dx, dy)
-    if (len > STICK_RADIUS) {
-      dx = (dx / len) * STICK_RADIUS
-      dy = (dy / len) * STICK_RADIUS
+    if (len > travel) {
+      dx = (dx / len) * travel
+      dy = (dy / len) * travel
     }
     thumbX.value = dx
     thumbY.value = dy
 
-    const nx = dx / STICK_RADIUS
-    const ny = dy / STICK_RADIUS
+    const nx = travel > 0 ? dx / travel : 0
+    const ny = travel > 0 ? dy / travel : 0
     // La zona muerta evita que el personaje derive solo por apoyar el dedo.
     const moving = Math.hypot(nx, ny) >= STICK_DEADZONE
     stick.x = moving ? nx : 0
@@ -92,25 +105,6 @@ export function useTouchPad(onPointerMode?: (coarse: boolean) => void): TouchPad
     stick.x = 0
     stick.y = 0
   }
-
-  function sync(): void {
-    coarse.value = query?.matches ?? false
-    onPointerMode?.(coarse.value)
-  }
-
-  onMounted(() => {
-    // Puntero grueso es la senal honesta: una tableta con raton no necesita
-    // el mando y un movil si, sea cual sea el ancho de la pantalla. Se sigue
-    // escuchando porque un teclado bluetooth cambia el modo sin recargar.
-    query = window.matchMedia('(pointer: coarse)')
-    query.addEventListener('change', sync)
-    sync()
-  })
-
-  onBeforeUnmount(() => {
-    query?.removeEventListener('change', sync)
-    query = null
-  })
 
   return { stick, coarse, stickBase, held, thumbX, thumbY, down, move, up }
 }

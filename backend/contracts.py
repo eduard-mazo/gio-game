@@ -967,6 +967,11 @@ class MapSite(Emitted):
     key: str
     domain: Domain
     label: str
+    # El mismo sitio, en una palabra. En un movil el nombre entero ocupa dos
+    # tercios del ancho del valle y se sale del plano; el rotulo corto cabe y
+    # sigue diciendo cual es. No se calcula partiendo la cadena: quien pone
+    # una planta decide como se abrevia.
+    short: str
     note: str
     location: GeoPoint
 

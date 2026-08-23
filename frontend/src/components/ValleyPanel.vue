@@ -5,8 +5,13 @@
  * El panel de medida avanzada ya contesta **cuánto** se pierde. Esta
  * pantalla contesta la otra mitad de la pregunta, que es la que mueve a
  * alguien de la silla: **a dónde mando la cuadrilla**. Por eso no es un
- * mapa con chinchetas sino una hoja de ruta — la lista de la izquierda va
- * de peor a mejor y el mapa es la explicación de por qué.
+ * mapa con chinchetas sino una hoja de ruta — la lista va de peor a mejor y
+ * el mapa es la explicación de por qué.
+ *
+ * En un monitor las tres piezas son columnas, como en una sala de control:
+ * ruta, mapa y ficha. En vertical el mapa va arriba a todo el ancho, la
+ * ruta debajo y la ficha sube desde el borde inferior. El detalle está en
+ * el marcado, con una sola copia de cada pieza.
  *
  * Las bandas
  * ----------
@@ -19,7 +24,7 @@
  * Son dos tramos y no tres. El desglose entre «sin medida» y «sin leer»
  * cabría como una tercera banda concéntrica, igual que en la barra del
  * balance, pero a cuatro píxeles de ancho las tres se convierten en barro:
- * el tercer número lo dice la ficha de la derecha, con palabras.
+ * el tercer número lo dice la ficha, con palabras.
  *
  * El descubrimiento pasa aquí
  * ---------------------------
@@ -33,9 +38,10 @@
  * maciza, con aro— además de por tinta, la hoja de ruta lo repite en
  * texto y la ficha lo escribe entero.
  */
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import HintTip from './HintTip.vue'
+import { useCoarsePointer } from '../composables/usePointerMode'
 import type { AmiFrame, BarrioBalance, Domain, MeterView, ValleyMap } from '../contracts'
 import { DOMAIN_LABELS, METER_STATE_LABELS, lossVerdict } from '../lib/labels'
 import { canvas, polyline, projector, ribbon, ring, riverSide, scaleBar } from '../lib/valle'
@@ -56,7 +62,67 @@ const domain = ref<Domain>('water')
 const selectedNiu = ref<string | null>(null)
 const selectedBarrio = ref<string | null>(null)
 
+/**
+ * Con el dedo no se elige un punto: se elige un barrio.
+ *
+ * El mapa mide mil unidades de ancho y se dibuja en trescientos y pico
+ * pixeles, asi que una acometida ocupa tres pixeles. Un blanco de dedo
+ * decente serian ciento veinte unidades — mas que el radio del barrio
+ * entero, y las marcas se comerian unas a otras. La respuesta no es
+ * agrandar el punto hasta que mienta: es que en un movil el camino
+ * principal sea la tira de barrios de abajo, y que al abrir un barrio
+ * salgan sus acometidas en lista. El punto sigue siendo pulsable para
+ * quien pueda; deja de ser la unica forma de llegar.
+ */
+const coarse = useCoarsePointer()
+
+/** Lado de la marca y de su blanco, en píxeles de pantalla. */
+const MARK_PX = 9
+const HIT_PX = computed(() => (coarse.value ? 34 : 20))
+
+/** La leyenda, que en escritorio vive siempre a la derecha. */
+const legendOpen = ref(false)
+
 const WIDTH = 1000
+
+/**
+ * Cuántas unidades del plano mide un píxel de pantalla.
+ *
+ * Un SVG con `viewBox` encoge todo por igual, rótulos incluidos. En un
+ * monitor eso daba topónimos de trece píxeles; en un móvil, de cuatro —
+ * ilegibles, que es tanto como no dibujarlos. Aquí se mide el ancho de
+ * verdad y los tamaños se piden en píxeles reales, así que la letra mide lo
+ * mismo en las dos pantallas y lo que cambia es cuánto plano cabe detrás.
+ * Que es exactamente lo que hace un mapa al alejarse.
+ *
+ * Se mide el SVG y no el hueco que lo contiene. No es lo mismo: el plano es
+ * alto y estrecho, así que en un monitor ancho se queda limitado por la
+ * altura y sobra medio hueco a los lados. Midiendo el hueco, la letra salía
+ * a la mitad de lo pedido justo en la pantalla donde más plano hay.
+ */
+const frame = ref<SVGSVGElement | null>(null)
+const rendered = ref(0)
+let observer: ResizeObserver | null = null
+
+onMounted(() => {
+  observer = new ResizeObserver((entries) => {
+    const entry = entries[0]
+    if (entry) rendered.value = entry.contentRect.width
+  })
+  if (frame.value) observer.observe(frame.value)
+})
+
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  observer = null
+})
+
+/** Unidades del plano por píxel. Uno mientras no se haya medido nada. */
+const k = computed(() => (rendered.value > 0 ? WIDTH / rendered.value : 1))
+
+/** Pantalla estrecha de verdad: no cabe el callejero entero rotulado. */
+const narrow = computed(() => rendered.value > 0 && rendered.value < 520)
+
 const box = computed(() => (props.map ? canvas(props.map, WIDTH) : { width: WIDTH, height: WIDTH }))
 const project = computed(() => (props.map ? projector(props.map, WIDTH) : null))
 const bar = computed(() => (props.map ? scaleBar(props.map, WIDTH) : { km: 1, px: 100 }))
@@ -79,6 +145,29 @@ const selectedRows = computed(() =>
 )
 
 const pending = computed(() => meters.value.filter((m) => m.state === 'pending'))
+
+/** Las acometidas del barrio abierto, para llegar a una sin apuntar al punto. */
+const barrioMeters = computed(() =>
+  selectedBarrio.value ? meters.value.filter((m) => m.barrio === selectedBarrio.value) : [],
+)
+
+/**
+ * Si la hoja inferior tiene algo que decir.
+ *
+ * En escritorio la columna derecha nunca esta vacia —sin nada elegido
+ * explica el mapa—, pero en un movil una leyenda permanente se comeria
+ * media pantalla del mapa que explica. Ahi sube solo cuando hay algo que
+ * mirar, y la leyenda se pide.
+ */
+const sheetOpen = computed(
+  () => selectedMeter.value !== null || selectedRows.value.length > 0 || legendOpen.value,
+)
+
+function closeSheet(): void {
+  selectedNiu.value = null
+  selectedBarrio.value = null
+  legendOpen.value = false
+}
 
 // --- Las bandas -------------------------------------------------------------
 
@@ -154,7 +243,10 @@ function at(meter: MeterView): { x: number; y: number } {
 }
 
 /** Dos topónimos a menos de esto no se leen: se leen como uno mal impreso. */
-const LABEL_GAP = 17
+const LABEL_GAP_PX = 15
+
+/** Cuántos barrios se rotulan cuando la pantalla no da para los diecisiete. */
+const NARROW_LABELS = 5
 
 /**
  * Los topónimos, hacia afuera y sin pisarse.
@@ -173,15 +265,23 @@ const labels = computed(() => {
   const to = project.value
   const river = props.map?.river
   if (!to || !river) return []
-  const items = rows.value.map((row) => {
+  // En un móvil no caben diecisiete nombres a tamaño legible. Se rotulan los
+  // peores de la hoja de ruta y el que esté abierto; los demás siguen ahí,
+  // como punto, y la tira de abajo los nombra. Es lo que hace cualquier mapa
+  // al alejarse: deja de rotular lo que no cabe en vez de encoger la letra
+  // hasta que no se lea ninguno.
+  const visible = narrow.value
+    ? rows.value.filter((row, i) => i < NARROW_LABELS || row.barrio === selectedBarrio.value)
+    : rows.value
+  const items = visible.map((row) => {
     const p = to(row.location)
     const side = riverSide(row.location, river)
     return {
       key: row.barrio,
       text: row.label,
       side,
-      x: p.x + side * 14,
-      y: p.y + 4,
+      x: p.x + side * 13 * k.value,
+      y: p.y + 4 * k.value,
       anchor: side < 0 ? ('end' as const) : ('start' as const),
     }
   })
@@ -190,8 +290,9 @@ const labels = computed(() => {
     for (let i = 1; i < column.length; i += 1) {
       const previous = column[i - 1]
       const current = column[i]
-      if (previous && current && current.y - previous.y < LABEL_GAP) {
-        current.y = previous.y + LABEL_GAP
+      const gap = LABEL_GAP_PX * k.value
+      if (previous && current && current.y - previous.y < gap) {
+        current.y = previous.y + gap
       }
     }
   }
@@ -209,7 +310,11 @@ const siteLabel = computed(() => {
   const p = sitePoint.value
   if (!p) return null
   const inward = p.x > WIDTH * 0.6
-  return { x: p.x + (inward ? -18 : 18), y: p.y + 5, anchor: inward ? 'end' : 'start' } as const
+  return {
+    x: p.x + (inward ? -16 : 16) * k.value,
+    y: p.y + 5 * k.value,
+    anchor: inward ? 'end' : 'start',
+  } as const
 })
 
 function pick(meter: MeterView): void {
@@ -220,6 +325,7 @@ function pick(meter: MeterView): void {
 function pickBarrio(key: string): void {
   selectedBarrio.value = selectedBarrio.value === key ? null : key
   selectedNiu.value = null
+  legendOpen.value = false
 }
 
 function demandOf(meter: MeterView, d: Domain) {
@@ -256,19 +362,31 @@ const riverAnchor = computed(() => {
         <HintTip tip="mapa.banda" placement="bottom" />
       </h2>
 
-      <!-- Un servicio cada vez. Tres redes encima del mismo valle no se leen. -->
-      <div class="inline-flex rounded border border-slate-700 p-0.5">
+      <div class="flex items-center gap-2">
+        <!-- La leyenda es permanente en escritorio y a peticion en el movil:
+             ahi ocuparia media pantalla del mapa que viene a explicar. -->
         <button
-          v-for="d in ORDER"
-          :key="d"
           type="button"
-          :aria-pressed="domain === d"
-          class="rounded px-3 py-1 font-mono text-[10px] uppercase tracking-wider transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-data"
-          :class="domain === d ? 'bg-signal-data/15 text-signal-data' : 'text-slate-500 hover:text-slate-300'"
-          @click="domain = d"
+          class="rounded border border-slate-700 px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-slate-500 transition-colors hover:text-slate-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-data lg:hidden"
+          @click="legendOpen = !legendOpen"
         >
-          {{ DOMAIN_LABELS[d] }}
+          Leyenda
         </button>
+
+        <!-- Un servicio cada vez. Tres redes encima del mismo valle no se leen. -->
+        <div class="inline-flex rounded border border-slate-700 p-0.5">
+          <button
+            v-for="d in ORDER"
+            :key="d"
+            type="button"
+            :aria-pressed="domain === d"
+            class="rounded px-3 py-1 font-mono text-[10px] uppercase tracking-wider transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-data"
+            :class="domain === d ? 'bg-signal-data/15 text-signal-data' : 'text-slate-500 hover:text-slate-300'"
+            @click="domain = d"
+          >
+            {{ DOMAIN_LABELS[d] }}
+          </button>
+        </div>
       </div>
     </header>
 
@@ -276,19 +394,33 @@ const riverAnchor = computed(() => {
       Sin acometidas todavía. Comunicaciones tiene que enrutarlas.
     </div>
 
-    <div v-else class="flex min-h-0 flex-1 flex-col lg:flex-row">
+    <!--
+      En escritorio son tres columnas de sala de control: ruta, mapa y ficha.
+      En un móvil eso apilaba diecisiete filas de lista ENCIMA del mapa, que
+      es lo que se ha venido a ver.
+
+      En vertical se invierte el orden: el mapa primero, con el ancho entero
+      —el valle es alto y estrecho, que es la forma de un teléfono—, y la
+      ruta debajo, quedándose con la altura que al mapa le sobra. La ficha
+      sube desde abajo solo cuando hay algo elegido.
+
+      La ruta sigue siendo una lista vertical y no una tira que se arrastra
+      de lado: al mapa le sobraba altura, no ancho, y un carrusel horizontal
+      esconde justo lo que hay que comparar de un vistazo.
+    -->
+    <div v-else class="relative flex min-h-0 flex-1 flex-col lg:flex-row">
       <!-- 1. La hoja de ruta. Peor primero: es el orden en que se recorre. -->
       <aside
-        class="shrink-0 overflow-y-auto border-slate-700/60 lg:w-56 lg:border-r"
+        class="order-2 flex min-h-0 flex-1 flex-col overflow-hidden border-t border-slate-700/60 lg:order-1 lg:w-56 lg:flex-none lg:border-r lg:border-t-0"
         aria-label="Hoja de ruta"
       >
-        <p class="ind-label sticky top-0 z-10 border-b border-slate-800 bg-panel-800 px-3 py-2">
+        <p class="ind-label shrink-0 border-b border-slate-800 bg-panel-800 px-3 py-2">
           Hoja de ruta
         </p>
         <p v-if="!rows.length" class="px-3 py-4 font-mono text-[11px] text-slate-600">
           Todavía no hay consumo que repartir.
         </p>
-        <ol v-else class="divide-y divide-slate-800">
+        <ol v-else class="min-h-0 flex-1 divide-y divide-slate-800 overflow-y-auto">
           <li v-for="(row, i) in rows" :key="row.barrio">
             <button
               type="button"
@@ -303,9 +435,10 @@ const riverAnchor = computed(() => {
                 <span class="block truncate font-mono text-[12px] text-slate-200">
                   {{ row.label }}
                 </span>
-                <span class="ind-label normal-case tracking-normal">
-                  {{ row.meters }} acometida{{ row.meters === 1 ? '' : 's' }} ·
-                  {{ row.authorized }} con alta
+                <!-- Razon y no dos cifras sueltas: lo que se compara de un
+                     vistazo entre barrios es cuantas faltan por dar de alta. -->
+                <span class="ind-label block truncate normal-case tracking-normal">
+                  {{ row.authorized }}/{{ row.meters }} con alta
                 </span>
               </span>
               <span
@@ -319,12 +452,16 @@ const riverAnchor = computed(() => {
         </ol>
       </aside>
 
-      <!-- 2. El mapa. -->
-      <div class="min-h-0 flex-1 overflow-auto bg-mapa-fondo p-3">
+      <!-- 2. El mapa. En vertical se lleva la mayor parte de la ventana: el
+           valle es alto y estrecho, que es justo la forma de un movil. -->
+      <div
+        class="order-1 flex shrink-0 items-center justify-center overflow-hidden bg-mapa-fondo p-3 lg:order-2 lg:min-h-0 lg:flex-1"
+      >
         <svg
+          ref="frame"
           :viewBox="`0 0 ${box.width} ${box.height}`"
           preserveAspectRatio="xMidYMid meet"
-          class="mx-auto h-full max-h-[75vh] w-auto max-w-full"
+          class="w-full lg:h-full lg:max-h-full lg:w-auto lg:max-w-full"
           role="img"
           :aria-label="`Reparto de ${DOMAIN_LABELS[domain]} en el ${map.label}`"
         >
@@ -365,15 +502,17 @@ const riverAnchor = computed(() => {
             :d="linePath(map.river)"
             class="stroke-mapa-rio"
             fill="none"
-            stroke-width="3.5"
+            :stroke-width="3 * k"
             stroke-linecap="round"
           />
           <text
             v-if="riverAnchor"
-            :x="riverAnchor.x - 8"
+            :x="riverAnchor.x - 8 * k"
             :y="riverAnchor.y"
             text-anchor="end"
-            class="rotulo fill-mapa-rio font-mono text-[15px] italic"
+            class="rotulo fill-mapa-rio font-mono italic"
+            :font-size="13 * k"
+            :stroke-width="3 * k"
           >
             {{ map.river_label }}
           </text>
@@ -381,10 +520,10 @@ const riverAnchor = computed(() => {
           <!-- Las plantas. Sin color: en esta pantalla nunca son lo anormal. -->
           <g v-if="site && sitePoint">
             <rect
-              :x="sitePoint.x - 7"
-              :y="sitePoint.y - 7"
-              width="14"
-              height="14"
+              :x="sitePoint.x - 6 * k"
+              :y="sitePoint.y - 6 * k"
+              :width="12 * k"
+              :height="12 * k"
               class="fill-mapa-hito"
               :transform="`rotate(45 ${sitePoint.x} ${sitePoint.y})`"
             />
@@ -393,9 +532,11 @@ const riverAnchor = computed(() => {
               :x="siteLabel.x"
               :y="siteLabel.y"
               :text-anchor="siteLabel.anchor"
-              class="rotulo fill-slate-400 font-mono text-[14px] uppercase tracking-[0.18em]"
+              class="rotulo fill-slate-400 font-mono uppercase tracking-[0.18em]"
+              :font-size="12 * k"
+              :stroke-width="3 * k"
             >
-              {{ site.label }}
+              {{ narrow ? site.short : site.label }}
             </text>
           </g>
 
@@ -415,36 +556,46 @@ const riverAnchor = computed(() => {
               <title>
                 {{ meter.display_name }} · {{ MARK_WORD[markOf(meter)] }} · {{ meter.barrio_label }}
               </title>
+              <!-- Blanco invisible: la marca mide diez unidades y con el dedo
+                   eso es un pixel y medio. Engorda con el puntero grueso, no
+                   con el ancho de pantalla — el que apunta es el dedo. -->
+              <rect
+                :x="at(meter).x - (HIT_PX * k) / 2"
+                :y="at(meter).y - (HIT_PX * k) / 2"
+                :width="HIT_PX * k"
+                :height="HIT_PX * k"
+                fill="transparent"
+              />
               <!-- El aro señala al jugador: quién hay detrás de un medidor
                    cambia la conversación, y da igual el estado en que esté. -->
               <circle
                 v-if="!meter.is_bot"
                 :cx="at(meter).x"
                 :cy="at(meter).y"
-                r="9"
+                :r="MARK_PX * 0.9 * k"
                 fill="none"
                 class="stroke-signal-data/70"
-                stroke-width="1.2"
+                :stroke-width="1.2 * k"
               />
               <rect
                 class="marca"
                 :class="MARK_CLASS[markOf(meter)]"
-                :x="at(meter).x - 5"
-                :y="at(meter).y - 5"
-                width="10"
-                height="10"
-                stroke-width="2"
-                :stroke-dasharray="markOf(meter) === 'pending' ? '3 2' : undefined"
+                :x="at(meter).x - (MARK_PX * k) / 2"
+                :y="at(meter).y - (MARK_PX * k) / 2"
+                :width="MARK_PX * k"
+                :height="MARK_PX * k"
+                :stroke-width="2 * k"
+                :stroke-dasharray="markOf(meter) === 'pending' ? `${3 * k} ${2 * k}` : undefined"
               />
               <rect
                 v-if="selectedNiu === meter.niu"
-                :x="at(meter).x - 11"
-                :y="at(meter).y - 11"
-                width="22"
-                height="22"
+                :x="at(meter).x - MARK_PX * 1.1 * k"
+                :y="at(meter).y - MARK_PX * 1.1 * k"
+                :width="MARK_PX * 2.2 * k"
+                :height="MARK_PX * 2.2 * k"
                 fill="none"
                 class="stroke-slate-100"
-                stroke-width="1.5"
+                :stroke-width="1.5 * k"
               />
             </g>
           </g>
@@ -462,32 +613,78 @@ const riverAnchor = computed(() => {
             :x="name.x"
             :y="name.y"
             :text-anchor="name.anchor"
-            class="rotulo pointer-events-none fill-slate-500 font-mono text-[13px] uppercase tracking-[0.28em]"
+            class="rotulo pointer-events-none fill-slate-500 font-mono uppercase tracking-[0.28em]"
             :class="selectedBarrio && selectedBarrio !== name.key ? 'opacity-30' : ''"
+            :font-size="11 * k"
+            :stroke-width="3 * k"
           >
             {{ name.text }}
           </text>
 
           <!-- Escala gráfica. Una fuga a dos kilómetros de otra no es la
                misma cuadrilla, y sin escala eso no se puede estimar. -->
-          <g :transform="`translate(24 ${box.height - 26})`">
-            <line x1="0" y1="0" :x2="bar.px" y2="0" class="stroke-mapa-malla" stroke-width="3" />
-            <line x1="0" y1="-5" x2="0" y2="5" class="stroke-mapa-malla" stroke-width="3" />
-            <line :x1="bar.px" y1="-5" :x2="bar.px" y2="5" class="stroke-mapa-malla" stroke-width="3" />
-            <text :x="bar.px + 10" y="5" class="fill-slate-600 font-mono text-[14px]">
+          <g :transform="`translate(${20 * k} ${box.height - 22 * k})`">
+            <line x1="0" y1="0" :x2="bar.px" y2="0" class="stroke-mapa-malla" :stroke-width="3 * k" />
+            <line x1="0" :y1="-4 * k" x2="0" :y2="4 * k" class="stroke-mapa-malla" :stroke-width="3 * k" />
+            <line
+              :x1="bar.px"
+              :y1="-4 * k"
+              :x2="bar.px"
+              :y2="4 * k"
+              class="stroke-mapa-malla"
+              :stroke-width="3 * k"
+            />
+            <text
+              :x="bar.px + 8 * k"
+              :y="4 * k"
+              class="fill-slate-600 font-mono"
+              :font-size="11 * k"
+            >
               {{ bar.km }} km
             </text>
           </g>
         </svg>
       </div>
 
-      <!-- 3. La ficha. Nunca vacía: si no hay nada elegido, explica el mapa. -->
+      <!--
+        3. La ficha. En escritorio es la tercera columna y nunca está vacía:
+        sin nada elegido explica el mapa. En un móvil es la misma pieza con
+        otra posición — una hoja que sube desde abajo cuando hay algo que
+        mirar. Un solo bloque de marcado, dos colocaciones: dos copias se
+        acabarían contando cosas distintas.
+
+        Va anclada a la ventana y no al panel: en vertical el panel es más
+        alto que la pantalla —la hoja de ruta se extiende hacia abajo— y una
+        ficha pegada a su borde inferior aparecería fuera de la vista, que es
+        el único sitio donde no sirve para nada.
+      -->
       <aside
-        class="shrink-0 overflow-y-auto border-slate-700/60 lg:w-72 lg:border-l"
+        class="fixed inset-x-0 bottom-0 z-30 order-3 max-h-[60svh] overflow-y-auto border-t border-slate-700/60 bg-panel-800/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm lg:static lg:z-0 lg:max-h-none lg:w-72 lg:shrink-0 lg:border-l lg:border-t-0 lg:bg-transparent lg:pb-0 lg:backdrop-blur-none"
+        :class="sheetOpen ? '' : 'hidden lg:block'"
         aria-live="polite"
       >
+        <!-- Cerrar solo existe donde la ficha tapa algo. -->
+        <div class="sticky top-0 flex justify-end bg-panel-800/95 px-3 pt-2 lg:hidden">
+          <button
+            type="button"
+            class="rounded border border-slate-700 px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-data"
+            @click="closeSheet"
+          >
+            Cerrar
+          </button>
+        </div>
         <!-- Una acometida -->
         <div v-if="selectedMeter" class="p-3">
+          <!-- Vuelta al barrio: se llega a una acometida por su barrio, así
+               que el camino de vuelta tiene que existir. -->
+          <button
+            v-if="selectedBarrio"
+            type="button"
+            class="ind-label mb-1 flex items-center gap-1 transition-colors hover:text-slate-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-data"
+            @click="selectedNiu = null"
+          >
+            ← {{ selectedMeter.barrio_label }}
+          </button>
           <p class="ind-label">Acometida</p>
           <p class="mt-1 font-mono text-[15px] text-slate-100">
             {{ selectedMeter.display_name }}
@@ -586,6 +783,37 @@ const riverAnchor = computed(() => {
               Entregado {{ row.delivered.toFixed(2) }} {{ row.unit }}
             </p>
           </div>
+
+          <!-- Las acometidas del barrio. Es el camino a una de ellas cuando
+               apuntar a un punto de tres píxeles no es realista. -->
+          <div v-if="barrioMeters.length" class="mt-3 border-t border-slate-800 pt-2">
+            <p class="ind-label">Acometidas</p>
+            <ul class="mt-1 divide-y divide-slate-800">
+              <li v-for="meter in barrioMeters" :key="meter.niu">
+                <button
+                  type="button"
+                  class="flex w-full items-center gap-2 py-1.5 text-left transition-colors hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-data"
+                  @click="selectedNiu = meter.niu"
+                >
+                  <span
+                    class="h-2.5 w-2.5 shrink-0 border-2"
+                    :class="{
+                      'border-balance-medido bg-balance-medido': markOf(meter) === 'authorized',
+                      'border-dashed border-signal-warn': markOf(meter) === 'pending',
+                      'border-balance-mudo': markOf(meter) === 'unread',
+                      'border-balance-hurtado bg-balance-hurtado': markOf(meter) === 'rejected',
+                    }"
+                  ></span>
+                  <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-slate-300">
+                    {{ meter.display_name }}
+                  </span>
+                  <span class="shrink-0 font-mono text-[9px] uppercase tracking-wider text-slate-500">
+                    {{ MARK_WORD[markOf(meter)] }}
+                  </span>
+                </button>
+              </li>
+            </ul>
+          </div>
         </div>
 
         <!-- Nada elegido: la leyenda y la advertencia. -->
@@ -658,12 +886,12 @@ const riverAnchor = computed(() => {
  * de nombres quedan ilegibles justo en el eje del valle.
  *
  * El color va escrito porque un `stroke` no sale de una utilidad de Tailwind
- * combinado con `paint-order`; es el mismo de `mapa.fondo`.
+ * combinado con `paint-order`; es el mismo de `mapa.fondo`. El grosor lo pone
+ * la plantilla, que es la que sabe a qué escala se está dibujando.
  */
 .rotulo {
   paint-order: stroke;
   stroke: #090d11;
-  stroke-width: 3px;
   stroke-linejoin: round;
 }
 
