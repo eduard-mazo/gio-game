@@ -128,6 +128,37 @@ Si no llegas desde fuera, comprueba en este orden:
 
 Para restringirlo de nuevo a la propia máquina: `make serve HOST=127.0.0.1`.
 
+#### Entrar por nombre en modo desarrollo
+
+Si llegas por **nombre** en vez de por IP —`http://devops:5173`, o el MagicDNS
+de Tailscale— el servidor de desarrollo puede contestar esto:
+
+```
+Blocked request. This host ("devops") is not allowed.
+```
+
+No es un fallo: Vite comprueba la cabecera `Host` para que una página
+cualquiera no pueda resolver su propio dominio contra tu máquina y leerte el
+servidor de desarrollo desde el navegador. Aquí eso incluiría el proxy `/api`,
+así que no se quedaría en mirar el código fuente. Las direcciones IP no pasan
+por el filtro, y por eso la URL de «Red» funciona y el nombre no.
+
+`vite.config.ts` ya admite **el nombre de esta máquina** y todo lo que cuelgue
+de **`.ts.net`**, así que Tailscale con MagicDNS y el nombre corto de la red
+local funcionan sin tocar nada. Para cualquier otro nombre —un alias del
+`/etc/hosts`, un dominio interno—:
+
+```bash
+DEV_HOSTS=taller.interno,otra-maquina make dev
+```
+
+Lo que **no** hace la configuración es abrirlo a cualquier nombre: eso es justo
+lo que la comprobación existe para impedir, y la variable ya cubre el caso raro
+sin dejar la puerta abierta para siempre.
+
+Esto solo afecta a `make dev`. Con `make serve` o el binario, la SPA la sirve el
+propio backend y no hay filtro de nombre por medio.
+
 ### Caché del navegador
 
 `index.html` se sirve con `no-cache` y todo lo de `assets/` con
