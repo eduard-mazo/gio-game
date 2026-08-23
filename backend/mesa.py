@@ -1,0 +1,286 @@
+"""
+Una mesa completa para probar con un solo navegador.
+
+El sistema son cuatro puestos que se necesitan entre si: sin operario de
+campo no hay proceso que supervisar, sin comunicaciones el centro de
+control mira una pantalla en blanco y sin usuarios no hay a quien perderle
+el agua. Probar cualquier cosa exigia cuatro navegadores, cuatro cuentas y
+cuatro sesiones abiertas, y eso convierte «voy a mirar una pantalla» en
+diez minutos de montaje.
+
+Esto sienta a los demas por ti. Da de alta unas cuentas de desarrollo,
+ocupa las butacas que queden libres, las marca listas y **se queda
+conectado** hasta que pulses Ctrl-C. Tu abres el navegador, entras con la
+cuenta que sale impresa y le das a Empezar.
+
+    make mesa                       partida nueva, tu de anfitrion
+    make mesa CODE=ABC234           llena una que ya tengas abierta
+    make mesa SEAT=comms_operator   elige tu butaca (con DOMAIN si aplica)
+
+Por que tu eres el anfitrion
+----------------------------
+Porque el panel del instructor —inyectar averias, romper una acometida,
+meter mas automatas— es del anfitrion, y es justo lo que hace falta para
+probar algo. Si el guion creara la partida y te dejara de invitado,
+tendrias una mesa llena y ningun mando.
+
+Esto NO es una prueba: no comprueba nada ni falla si algo va mal. Es un
+atajo de escritorio, y por eso vive fuera de `make test`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from typing import Any
+
+import websockets
+
+# Cuentas de desarrollo. Fijas a proposito: repetir `make mesa` reutiliza
+# las mismas en vez de llenar la base de gente nueva cada vez.
+PASSWORD = "mesa-de-pruebas-42"
+# `.local` y `.test` los rechaza el validador de correo por ser dominios
+# reservados, asi que se usa uno con TLD de verdad. Nadie va a escribir a
+# estas direcciones: solo tienen que ser sintacticamente validas y obvias.
+DOMAIN_SUFFIX = "@mesa.dev"
+
+# La mesa que se monta. No estan los tres puestos del centro de control:
+# uno lo ocupas tu y los otros dos se dejan libres a proposito, para poder
+# cambiarse a ellos desde la sala de espera y ver el mismo proceso desde
+# otro dominio.
+TABLE: tuple[dict[str, Any], ...] = (
+    {"name": "Bruno Campo", "role": "process_operator", "domain": "water"},
+    {"name": "Beatriz Campo", "role": "process_operator", "domain": "gas"},
+    {"name": "Benito Campo", "role": "process_operator", "domain": "energy"},
+    {"name": "Dora Enlace", "role": "comms_operator"},
+    {"name": "Rosa Rincon", "role": "consumer", "premises": "vivienda"},
+    {"name": "Taller Elias", "role": "consumer", "premises": "comercio"},
+)
+
+
+class Aviso(RuntimeError):
+    """Algo que el usuario tiene que arreglar, no una traza."""
+
+
+# --------------------------------------------------------------------------
+# HTTP
+# --------------------------------------------------------------------------
+
+
+def call(
+    base: str, method: str, path: str, payload: dict | None = None, *, token: str | None = None
+) -> tuple[int, Any]:
+    data = json.dumps(payload).encode() if payload is not None else None
+    request = urllib.request.Request(f"{base}{path}", data=data, method=method)
+    if data is not None:
+        request.add_header("Content-Type", "application/json")
+    if token:
+        request.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            raw = response.read()
+            return response.status, json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as exc:
+        raw = exc.read()
+        return exc.code, json.loads(raw) if raw else {}
+    except urllib.error.URLError as exc:
+        raise Aviso(
+            f"No hay nadie escuchando en {base} ({exc.reason}).\n"
+            f"  Levanta el servidor primero:  make dev"
+        ) from exc
+
+
+def account(base: str, name: str) -> tuple[str, str]:
+    """
+    Da de alta la cuenta, o entra con ella si ya existia.
+
+    Devuelve (token, correo). El correo se imprime para la unica cuenta que
+    alguien va a teclear: la tuya.
+    """
+    email = name.lower().replace(" ", ".") + DOMAIN_SUFFIX
+    status, body = call(
+        base, "POST", "/api/auth/register",
+        {"email": email, "display_name": name, "password": PASSWORD},
+    )
+    if status == 409:
+        status, body = call(base, "POST", "/api/auth/login", {"email": email, "password": PASSWORD})
+    if status not in (200, 201):
+        raise Aviso(f"no se pudo preparar la cuenta de {name}: {status} {body}")
+    return str(body["access_token"]), email
+
+
+# --------------------------------------------------------------------------
+# Butacas
+# --------------------------------------------------------------------------
+
+
+def join(base: str, code: str, token: str, seat: dict[str, Any]) -> bool:
+    """
+    Ocupa la butaca por HTTP. Devuelve si ha quedado sentado.
+
+    Hay que pasar por aqui antes del socket: el vale de admision solo se
+    emite a quien ya tiene butaca, y quien no juega la partida recibe un 404
+    —no un 403— porque no tiene por que enterarse de que existe.
+    """
+    status, body = call(
+        base, "POST", "/api/sessions/join",
+        {
+            "join_code": code,
+            "role": seat["role"],
+            "domain": seat.get("domain"),
+            "premises": seat.get("premises"),
+        },
+        token=token,
+    )
+    if status == 409:
+        return False
+    if status != 200:
+        raise Aviso(f"no se pudo ocupar {seat['role']}: {status} {body}")
+    return True
+
+
+async def sit(base: str, base_ws: str, code: str, token: str, seat: dict[str, Any]) -> Any:
+    """
+    Abre el canal de quien ya tiene butaca, la ajusta y la da por lista.
+
+    El `set_seat` no sobra aunque el alta por HTTP ya trajera el puesto: en
+    la sala de espera el predio de un usuario **no se guarda al entrar** —se
+    elige despues— y sin esto todas las acometidas serian viviendas.
+
+    El socket se queda abierto. Una butaca sobrevive a la desconexion, pero
+    se marca «sin conexion», y una sala llena de gente desconectada se lee
+    como una sala rota.
+    """
+    status, body = call(base, "POST", f"/api/sessions/{code}/ticket", {}, token=token)
+    if status != 200:
+        raise Aviso(f"no se emitio vale para {code}: {status} {body}")
+
+    ws = await websockets.connect(f"{base_ws}/api/sessions/{code}/ws?ticket={body['ticket']}")
+    await ws.send(json.dumps({
+        "action": "set_seat",
+        "role": seat["role"],
+        "domain": seat.get("domain"),
+        "premises": seat.get("premises"),
+    }))
+    await ws.send(json.dumps({"action": "set_ready", "ready": True}))
+    return ws
+
+
+async def keep(ws: Any) -> None:
+    """Escucha y tira. Solo existe para que el socket siga vivo."""
+    try:
+        async for _ in ws:
+            pass
+    except Exception:
+        pass
+
+
+# --------------------------------------------------------------------------
+
+
+async def run(args: argparse.Namespace) -> int:
+    base = args.api.rstrip("/")
+    base_ws = "ws" + base[4:] if base.startswith("http") else base
+
+    you_token, you_email = account(base, "Tu Mismo")
+    your_seat = {"role": args.seat, "domain": args.domain, "premises": args.premises}
+
+    # --- La partida --------------------------------------------------------
+    if args.code:
+        # No se puede mirar una partida desde fuera, asi que no se mira: se
+        # prueba a sentar a cada uno y el que rebote es que ya tenia dueno.
+        code = args.code.upper().replace("-", "").replace(" ", "")
+    else:
+        status, session = call(
+            base, "POST", "/api/sessions",
+            {**your_seat, "scenario": args.scenario}, token=you_token,
+        )
+        if status != 201:
+            raise Aviso(f"no se pudo crear la partida: {status} {session}")
+        code = str(session["join_code"])
+
+    sockets: list[Any] = []
+    seated: list[str] = []
+    ocupadas: list[str] = []
+    try:
+        # Tu butaca, confirmada por adelantado para que puedas empezar en
+        # cuanto entres. El socket se cierra: el navegador va a abrir otro.
+        if not args.code:
+            ws = await sit(base, base_ws, code, you_token, your_seat)
+            await asyncio.sleep(0.4)
+            await ws.close()
+
+        for seat in TABLE:
+            label = seat["role"] + (f" · {seat['domain']}" if seat.get("domain") else "")
+            token, _ = account(base, seat["name"])
+            if not join(base, code, token, seat):
+                ocupadas.append(label)
+                continue
+            sockets.append(await sit(base, base_ws, code, token, seat))
+            seated.append(f"{seat['name']:<16}{label}")
+            # Un respiro entre altas: el servidor difunde el estado entero a
+            # cada cambio y encadenarlos sin pausa solo produce ruido.
+            await asyncio.sleep(0.2)
+
+        pretty = f"{code[:3]} {code[3:]}" if len(code) == 6 else code
+        print()
+        print(f"  Partida     {pretty}")
+        print(f"  Entra en    {args.web.rstrip('/')}/sessions/{code}")
+        if not args.code:
+            print(f"  Cuenta      {you_email}  ·  {PASSWORD}")
+            print(f"  Tu butaca   {args.seat}" + (f" · {args.domain}" if args.domain else ""))
+            print("              eres el anfitrion: tuyo es el panel del instructor")
+        print()
+        print("  Sentados")
+        for line in seated:
+            print(f"    {line}")
+        if not seated:
+            print("    nadie: la mesa ya estaba llena")
+        for label in ocupadas:
+            print(f"    {'—':<16}{label}  (ya ocupada)")
+        print()
+        print("  Todos confirmados. Entra y dale a Empezar.")
+        print("  Ctrl-C levanta la mesa.")
+        print()
+
+        await asyncio.gather(*(keep(ws) for ws in sockets))
+    except asyncio.CancelledError:
+        pass
+    finally:
+        for ws in sockets:
+            await ws.close()
+    return 0
+
+
+def main_() -> int:
+    parser = argparse.ArgumentParser(description="Llena una partida para probar con un navegador")
+    parser.add_argument("--code", default=os.environ.get("CODE", ""))
+    parser.add_argument("--seat", default=os.environ.get("SEAT", "control_center"))
+    parser.add_argument("--domain", default=os.environ.get("DOMAIN", "water") or None)
+    parser.add_argument("--premises", default=os.environ.get("PREMISES") or None)
+    parser.add_argument("--scenario", default=os.environ.get("SCENARIO") or None)
+    parser.add_argument("--api", default=os.environ.get("API_URL", "http://127.0.0.1:8000"))
+    parser.add_argument("--web", default=os.environ.get("WEB_URL", "http://127.0.0.1:5173"))
+    args = parser.parse_args()
+
+    # Un puesto sin proceso no lleva dominio, y mandarlo lo rechaza.
+    if args.seat in ("comms_operator", "consumer"):
+        args.domain = None
+
+    try:
+        return asyncio.run(run(args))
+    except Aviso as aviso:
+        print(f"\n  {aviso}\n", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\n  Mesa levantada.\n")
+        return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main_())

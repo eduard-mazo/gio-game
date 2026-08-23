@@ -114,6 +114,11 @@ Suites por si necesitas una sola: `engine-test`, `ami-test`, `bus-test`,
 `layout-test`, `protocols-test`, `scenarios-test`, `smoke`, `auth-test`,
 `sessions-test`, `gio-test`.
 
+Para mirarlo a ojo hace falta una mesa con gente, y montarla a mano son cuatro
+navegadores: `make mesa` la llena por ti y te deja de anfitrión, que es quien
+tiene el panel del instructor. No es una prueba y no está en `make test` —no
+comprueba nada—, pero es la diferencia entre verificar un cambio y suponerlo.
+
 Por tipo de cambio:
 
 | Cambias… | Además de `make check test` |

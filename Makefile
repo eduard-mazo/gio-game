@@ -101,7 +101,7 @@ define gen_contracts
 endef
 
 .PHONY: help install install-backend install-frontend venv dev dev-backend \
-        dev-frontend build embed serve run binary contracts check \
+        dev-frontend mesa build embed serve run binary contracts check \
         check-backend check-frontend check-contracts typecheck smoke \
         auth-test sessions-test engine-test bus-test protocols-test scenarios-test \
         gio-test test load-test db-backup db-restore broker-passwd db-up db-down db-reset db-shell migrate \
@@ -170,6 +170,11 @@ dev-backend: install-backend ## Solo el backend, con recarga automatica
 dev-frontend: install-frontend ## Solo el frontend, con HMR
 	$(call urls,Interfaz,$(WEB_PORT))
 	@cd $(FRONTEND) && $(PNPM) run dev --host $(HOST) --port $(WEB_PORT)
+
+mesa: install-backend ## Llena una partida para probar con un solo navegador
+	$(call log,"Sentando a los demas…")
+	@cd $(BACKEND) && $(PY) mesa.py \
+		--api http://127.0.0.1:$(PORT) --web http://localhost:$(WEB_PORT)
 
 # =============================================================================
 #  Compilacion

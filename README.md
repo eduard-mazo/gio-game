@@ -21,6 +21,7 @@ Todo el ciclo de vida está automatizado. `make help` lista los objetivos.
 ```bash
 make install     # instala dependencias de backend y frontend
 make dev         # levanta ambos en modo desarrollo (Ctrl-C detiene los dos)
+make mesa        # llena una partida para probarla con un solo navegador
 make serve       # compila, incrusta la SPA y sirve todo en un solo puerto
 make binary      # genera un ejecutable autocontenido en bin/
 make contracts   # regenera los tipos de TypeScript desde los modelos de Pydantic
@@ -42,6 +43,62 @@ Las variables se sobrescriben en la llamada:
 make serve PORT=9000
 make dev WEB_PORT=3000
 ```
+
+### Probar con un solo navegador
+
+Los cuatro puestos se necesitan entre sí: sin operario de campo no hay proceso
+que supervisar, sin comunicaciones el centro de control mira una pantalla en
+blanco y sin usuarios no hay a quien perderle el agua. Probar cualquier cosa
+exigía cuatro navegadores, cuatro cuentas y cuatro sesiones abiertas.
+
+`make mesa` sienta a los demás. Da de alta unas cuentas de desarrollo, ocupa
+las butacas libres, las marca listas y **se queda conectado** hasta que pulses
+Ctrl-C:
+
+```bash
+make dev                        # terminal 1
+make mesa                       # terminal 2 — crea la partida y llena la mesa
+```
+
+Imprime el código, la URL y la cuenta con la que entrar:
+
+```
+  Partida     6J8 DZX
+  Entra en    http://localhost:5173/sessions/6J8DZX
+  Cuenta      tu.mismo@mesa.dev  ·  mesa-de-pruebas-42
+  Tu butaca   control_center · water
+              eres el anfitrion: tuyo es el panel del instructor
+
+  Sentados
+    Bruno Campo     process_operator · water
+    Beatriz Campo   process_operator · gas
+    Benito Campo    process_operator · energy
+    Dora Enlace     comms_operator
+    Rosa Rincon     consumer
+    Taller Elias    consumer
+```
+
+Entras, le das a **Empezar** y tienes los tres procesos en marcha, el enlace
+montado y siete acometidas sin dar de alta esperando en la cola.
+
+**Tú eres el anfitrión** a propósito: el panel del instructor —inyectar
+averías, romper una acometida, meter más automatas— es suyo, y es justo lo que
+hace falta para probar algo. Si el guion creara la partida y te dejara de
+invitado, tendrías una mesa llena y ningún mando.
+
+Las dos butacas del centro de control que no ocupas se dejan libres para poder
+cambiarse a ellas desde la sala de espera y ver el mismo proceso desde otro
+dominio. Las variables ajustan el resto:
+
+```bash
+make mesa CODE=ABC234              # llena una partida que ya tengas abierta
+make mesa SEAT=comms_operator      # elige tu butaca
+make mesa SEAT=process_operator DOMAIN=gas
+make mesa SCENARIO=deriva-nocturna # arranca con guion
+```
+
+No es una prueba: no comprueba nada ni falla si algo va mal. Es un atajo de
+escritorio, y por eso vive fuera de `make test`.
 
 ### Acceso desde otros dispositivos
 
@@ -2020,6 +2077,7 @@ industrial-rpg-system/
 │   ├── bus.py                # Barra de señales, calidad y enlace directo
 │   ├── ami.py                # Red de medida: medidores, altas y balance de pérdidas
 │   ├── geo.py                # El valle de Aburrá: barrios, plantas y dónde cae cada acometida
+│   ├── mesa.py               # Llena una partida para probarla con un solo navegador
 │   ├── gio.py                # Historiador, consulta y APIs publicadas
 │   ├── protocols/
 │   │   ├── base.py           # Interfaz común y configuración declarada
