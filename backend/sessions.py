@@ -713,6 +713,25 @@ def _make_ticker(session_id: str):
                     text=f"Algo cambia en la acometida de {meter.home.name} (NIU {niu})",
                 )
 
+        # El barrio crece solo. Se mira una vez por segundo y casi siempre
+        # no toca: `grow` decide contra el tiempo del modelo, asi que en
+        # pausa no llega nadie y al repetir la partida llegan los mismos a
+        # la misma hora.
+        if cycles % 5 == 0 and (nuevo := ami.grow(ami.barrio.elapsed)) is not None:
+            # Se anuncia en el registro de la sala. No es un adorno: el
+            # medidor esta publicando a nadie hasta que comunicaciones lo
+            # enrute, y sin este aviso el unico sitio donde consta es una
+            # cola que puede no tener a nadie delante.
+            await _record_and_broadcast(
+                session_id,
+                category="session",
+                severity="info",
+                text=(
+                    f"{nuevo.home.name} pide servicio en {nuevo.barrio_label} "
+                    f"(NIU {nuevo.niu}). Se anuncia sin enrutar."
+                ),
+            )
+
         if cycles % 10 == 0:
             ami.publish_readings()
         if cycles % 5 == 0:

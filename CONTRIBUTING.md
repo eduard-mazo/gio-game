@@ -64,8 +64,8 @@ pasa el guarda `isServerMessage`, aunque venga de nuestro propio backend.
 
 Paso fijo de 200 ms; el ruido de medida se siembra con `(semilla, ciclo, variable)`;
 las rutinas de los automatas del barrio con `(semilla, NIU, franja)`, sus averías
-espontáneas con `(semilla, NIU, día)` y el sitio del valle en que cae cada acometida
-con `(semilla, NIU)`. Repetir una partida desde la semilla y la cinta tiene que dar
+espontáneas con `(semilla, NIU, día)`, el sitio del valle en que cae cada acometida
+con `(semilla, NIU)` y el predio de la que llega sola con `(semilla, orden de alta)`. Repetir una partida desde la semilla y la cinta tiene que dar
 el mismo resultado, porque de eso vive el debriefing.
 
 En consecuencia: nada de `random` sin sembrar, nada de `secrets`, nada de

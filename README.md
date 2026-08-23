@@ -1055,6 +1055,25 @@ cambia es que su consumo deja de estar medido y aparece, entero, en la pérdida
 no técnica. Un medidor sin autorizar no es un usuario que no consume: es un
 consumo que no se ve.
 
+### El barrio crece solo
+
+Cada **cinco minutos de partida** se conecta una acometida nueva: alguien se
+muda, pide servicio y su medidor se anuncia. Llega *anunciado y sin enrutar*,
+como todos — el que llega nuevo tampoco entra dado de alta.
+
+No es relleno. Sin esto, el alta es un trámite del arranque: se resuelven las
+cinco de la salida y el puesto de comunicaciones se queda mirando una lista
+quieta el resto del turno, mientras el centro de control cree que ya cuadró el
+balance para siempre. Con el goteo, no atenderlo **se paga**: cada uno que se
+queda sin autorizar entra entero en la pérdida, y el siguiente se le suma.
+
+La mezcla es la de un barrio de verdad —casi todo vivienda, algo de comercio,
+algún conjunto y alguna industria de vez en cuando—, va sembrada con
+`(semilla, orden de alta)` y se mide en **tiempo del modelo**: en pausa el
+barrio no crece, y al repetir la partida llegan los mismos a la misma hora. El
+techo son 24 acometidas, que es lo que cabe de un vistazo en el balance y en
+el mapa.
+
 ### El balance
 
 Por servicio y a cada momento, repartido en las tres únicas cosas que puede

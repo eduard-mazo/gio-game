@@ -91,14 +91,15 @@ export const ROLE_GUIDE: Record<Role, Briefing> = {
       'Publica y mira los contadores. Publicadas sin recibidas es una errata en una ' +
         'dirección: nadie te va a avisar, porque no es un error.',
       'Abre la cola de altas. Cada medidor anunciado está publicando a nadie hasta que ' +
-        'lo enrutes.',
+        'lo enrutes, y cada cinco minutos entra uno nuevo: no es una lista que se ' +
+        'vacíe una vez.',
     ],
     watch: [
       { tag: 'Publicadas / recibidas', why: 'La única forma de ver una dirección mal escrita.' },
       { tag: 'Antigüedad del dato', why: 'El enlace puede seguir «arriba» y entregar datos viejos.' },
       {
         tag: 'Cola de altas',
-        why: 'Un usuario que acaba de entrar espera ahí, invisible para la sala.',
+        why: 'Un usuario que acaba de entrar espera ahí, invisible para la sala. Y llega uno nuevo cada cinco minutos, así que la cola se vuelve a llenar sola.',
       },
     ],
     pitfalls: [

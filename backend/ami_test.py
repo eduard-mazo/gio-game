@@ -9,7 +9,9 @@ Se prueban cinco cosas, y las cinco son la misma:
   3. el expediente de alta va en un solo sentido y cada paso es de alguien;
   4. rechazar un alta no ahorra un metro cubico: lo convierte en perdida;
   5. cada acometida cae en un sitio, siempre el mismo, y los tres tramos
-     del balance de ese sitio cierran contra lo que se entrego alli.
+     del balance de ese sitio cierran contra lo que se entrego alli;
+  6. el barrio crece solo, a la misma hora en cada repeticion, y lo que
+     llega entra anunciado — no dado de alta.
 
     make ami-test        # o bien:  python ami_test.py
 """
@@ -19,7 +21,7 @@ from __future__ import annotations
 import sys
 
 import geo
-from ami import AmiRegistry
+from ami import GROWTH_PERIOD, MAX_HOMES, AmiRegistry
 from contracts import Domain, MeterState
 from engine.energy import Substation
 from engine.gas import GasStation
@@ -441,6 +443,66 @@ def test_el_balance_del_barrio_cierra_contra_lo_entregado() -> None:
     print(f"  barrios       {len(zonas)} con acometidas, tramos cerrados contra el panel")
 
 
+
+
+def test_el_barrio_crece_solo_y_siempre_igual() -> None:
+    """
+    Cada cinco minutos de partida se conecta alguien nuevo.
+
+    Tres cosas se comprueban, y las tres son la misma de siempre. Que llega
+    ANUNCIADO: el que se muda tampoco entra dado de alta, y si entrara, el
+    puesto de comunicaciones no tendria trabajo despues del arranque. Que
+    llega a la misma hora en cada repeticion de la semilla, porque va contra
+    el tiempo del modelo. Y que el barrio deja de crecer en el techo, para
+    que no acabe tapando lo que la partida vino a ensenar.
+
+    El goteo es la leccion: un alta sin resolver no se queda quieta, se suma
+    a la siguiente.
+    """
+
+    def correr(seed: int, minutos: float) -> list[tuple[str, str, str]]:
+        reg = AmiRegistry(session_code="CRECE", seed=seed, barrio=Neighbourhood(seed=seed))
+        llegadas: list[tuple[str, str, str]] = []
+        t = 0.0
+        paso = 30.0
+        while t < minutos * 60:
+            t += paso
+            if (nuevo := reg.grow(t)) is not None:
+                llegadas.append((nuevo.niu, nuevo.home.premises, nuevo.state.value))
+        return llegadas
+
+    a = correr(19, 21)
+    b = correr(19, 21)
+    c = correr(20, 21)
+
+    check(len(a) == 4, f"en 21 minutos tienen que llegar 4 acometidas, llegaron {len(a)}")
+    check(a == b, "la misma semilla tiene que traer a los mismos a la misma hora")
+    check(a != c, "dos semillas distintas no pueden traer exactamente lo mismo")
+    check(
+        all(estado == "announced" for _, _, estado in a),
+        "el que llega nuevo tiene que llegar anunciado, no dado de alta",
+    )
+
+    # Ni antes de tiempo ni dos de golpe.
+    reg = AmiRegistry(session_code="CRECE", seed=19, barrio=Neighbourhood(seed=19))
+    check(reg.grow(GROWTH_PERIOD - 0.1) is None, "ha llegado antes de que le tocara")
+    check(reg.grow(GROWTH_PERIOD) is not None, "no ha llegado cuando le tocaba")
+    check(reg.grow(GROWTH_PERIOD) is None, "han llegado dos en el mismo turno")
+
+    # El techo. Se le da tiempo de sobra: lo que tiene que parar es el limite.
+    lleno = AmiRegistry(session_code="TOPE", seed=7, barrio=Neighbourhood(seed=7))
+    lleno.seed_bots(5)
+    for i in range(1, 200):
+        lleno.grow(i * GROWTH_PERIOD)
+    check(
+        len(lleno.meters) == MAX_HOMES,
+        f"el barrio se paso del techo: {len(lleno.meters)} de {MAX_HOMES}",
+    )
+
+    predios = sorted({p for _, p, _ in a})
+    print(f"  crecimiento   4 altas en 21 min, repetibles, anunciadas · predios {predios}")
+
+
 TESTS = [
     test_lo_real_y_lo_medido_se_separan_de_tres_maneras,
     test_la_fuga_se_ve_en_el_minimo_sostenido_y_no_en_la_punta,
@@ -451,6 +513,7 @@ TESTS = [
     test_el_barrio_es_repetible,
     test_cada_acometida_cae_donde_le_toca,
     test_el_balance_del_barrio_cierra_contra_lo_entregado,
+    test_el_barrio_crece_solo_y_siempre_igual,
 ]
 
 

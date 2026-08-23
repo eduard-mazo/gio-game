@@ -79,6 +79,35 @@ SERVICES = (Domain.energy, Domain.water, Domain.gas)
 # cifra que usa un enlace: cabe una pantalla y no crece sin control.
 JOURNAL_SIZE = 60
 
+# Cada cuanto se conecta una acometida nueva, en segundos de TIEMPO DEL
+# MODELO. Como el guion de escenarios, y por el mismo motivo: si la partida
+# se pausa el barrio deja de crecer, y al repetirla las altas caen donde
+# cayeron.
+#
+# Cinco minutos son medio dia comprimido. La cifra importa mas de lo que
+# parece: el alta no es un tramite del arranque, es un goteo. Si la cola se
+# vacia y no vuelve a llenarse, el puesto de comunicaciones se queda mirando
+# una lista quieta y el centro de control cree que ya cuadro el balance para
+# el resto del turno. Con un usuario nuevo cada cinco minutos, no cuadrarlo
+# se paga: cada uno que se queda sin autorizar entra entero en la perdida.
+GROWTH_PERIOD = 300.0
+
+# Techo del barrio. No es una limitacion tecnica: veinticuatro acometidas ya
+# no caben de un vistazo en el balance ni en el mapa, y un barrio que sigue
+# creciendo sin fin acaba tapando lo que la partida vino a ensenar.
+MAX_HOMES = 24
+
+# Como crece un barrio de verdad: casi todo vivienda, algo de comercio, algun
+# conjunto y una industria de vez en cuando. Repartirlo por igual daria un
+# poligono industrial, y entonces el balance lo moverian los automatas en vez
+# de los jugadores.
+GROWTH_MIX: tuple[tuple[str, int], ...] = (
+    ("vivienda", 6),
+    ("comercio", 3),
+    ("conjunto", 2),
+    ("industria", 1),
+)
+
 # Nombres de los automatas. Un barrio con «Bot 3» y «Bot 4» no se recuerda;
 # uno con la senora Rincon y el taller de don Elias, si — y acordarse de
 # quien es cada acometida es media investigacion de perdidas.
@@ -183,6 +212,10 @@ class AmiRegistry:
     publisher: object | None = None
     _bot_count: int = 0
     _issued: int = 0
+    # Cuantas acometidas ha traido ya el crecimiento del barrio. Se cuenta y
+    # no se guarda el instante: asi el reparto depende del numero de alta y
+    # no de en que tick se miro el reloj.
+    _grown: int = 0
 
     # --- Identidad ----------------------------------------------------------
 
@@ -343,6 +376,32 @@ class AmiRegistry:
                   "conjunto", "vivienda", "comercio"]
         rng.shuffle(mezcla)
         return [self.add_bot(kind) for kind in mezcla[:count]]
+
+    def grow(self, elapsed: float) -> Meter | None:
+        """
+        Conecta la acometida que toque, si ya le ha llegado el turno.
+
+        Se llama a ritmo de partida y casi siempre devuelve `None`. El barrio
+        crece como crece un barrio: alguien se muda, pide servicio y su
+        medidor se anuncia — anunciado y sin enrutar, como todos, porque el
+        que llega nuevo tampoco entra dado de alta.
+
+        Va contra el tiempo del modelo y no contra el reloj de pared, y el
+        predio sale sembrado del numero de alta. Las dos cosas por lo mismo:
+        repetir una partida con la misma semilla tiene que devolver el mismo
+        barrio a la misma hora, o el debriefing no puede comentar por que a
+        los veinte minutos el indice se disparo.
+        """
+        if len(self.meters) >= MAX_HOMES:
+            return None
+        if elapsed < (self._grown + 1) * GROWTH_PERIOD:
+            return None
+
+        self._grown += 1
+        rng = random.Random(f"crecimiento:{self.seed}:{self._grown}")
+        kinds = [kind for kind, _ in GROWTH_MIX]
+        weights = [peso for _, peso in GROWTH_MIX]
+        return self.add_bot(rng.choices(kinds, weights=weights, k=1)[0])
 
     # --- Publicacion ---------------------------------------------------------
 
