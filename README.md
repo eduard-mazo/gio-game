@@ -166,6 +166,33 @@ sin dejar la puerta abierta para siempre.
 Esto solo afecta a `make dev`. Con `make serve` o el binario, la SPA la sirve el
 propio backend y no hay filtro de nombre por medio.
 
+#### Si la interfaz carga pero dice que no encuentra el backend
+
+> No se pudo contactar con el servidor. Comprueba que el backend está arrancado.
+
+Con `make dev` la interfaz vive en `:5173` y la API en `:8000`, así que son dos
+orígenes distintos y las peticiones pasan por CORS. El backend declara qué
+orígenes admite, y en desarrollo el patrón cubre localhost, los tres rangos
+privados de IPv4, **el rango de Tailscale** (`100.64.0.0/10`, que es CGNAT y no
+entra por lo anterior aunque lo parezca), un nombre a secas como `devops`, y
+`.local` y `.ts.net`.
+
+Si tu origen no está en esa lista, el navegador bloquea la respuesta y la SPA lo
+ve como un fallo de red — de ahí el mensaje, que suena a backend caído cuando
+el backend está perfectamente. Compruébalo sin navegador:
+
+```bash
+curl -si -H "Origin: http://devops:5173" \
+  http://localhost:8000/api/sessions/catalogue/premises | grep -i access-control-allow-origin
+```
+
+Si no sale la cabecera, ese origen no está admitido. Se nombra a mano con
+`CORS_ORIGINS`, que además desactiva el patrón de desarrollo entero:
+
+```bash
+CORS_ORIGINS=http://mi-alias:5173 make dev
+```
+
 ### Caché del navegador
 
 `index.html` se sirve con `no-cache` y todo lo de `assets/` con

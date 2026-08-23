@@ -169,18 +169,36 @@ class Settings:
 
 settings = Settings.from_env()
 
-# En desarrollo el frontend vive en otro puerto (y a menudo en otra maquina
-# de la red local), asi que el origen no coincide con el del backend. Este
-# patron cubre localhost y los tres rangos privados de IPv4 en cualquier
-# puerto, que es justo el escenario de `make dev` desde el movil.
+# En desarrollo el frontend vive en otro puerto —y a menudo en otra maquina—,
+# asi que el origen no coincide con el del backend y hace falta declararlo.
+#
+# Lo que cubre, y por que cada cosa:
+#
+#   localhost y loopback   el caso de siempre, en cualquier puerto
+#   10/172.16/192.168      la red local: `make dev` mirado desde el movil
+#   100.64.0.0/10          el rango de Tailscale. Es CGNAT, no privado, asi
+#                          que no entra por la linea de arriba aunque lo
+#                          parezca
+#   un nombre a secas      `http://devops:5173`. Quien entra por el nombre
+#                          corto de la maquina —red local o MagicDNS— no
+#                          teclea una IP, y un origen de una sola etiqueta no
+#                          puede ser un sitio publico: los dominios de
+#                          internet llevan punto
+#   .local y .ts.net       mDNS y el dominio de Tailscale
 #
 # En produccion no aplica: la SPA compilada se sirve desde el propio backend
-# y las peticiones son del mismo origen, sin CORS de por medio.
+# y las peticiones son del mismo origen, sin CORS de por medio. Para un
+# frontend alojado aparte esta `CORS_ORIGINS`, que nombra los origenes uno a
+# uno y desactiva este patron entero.
 DEV_ORIGIN_REGEX = (
     r"^https?://("
     r"localhost|127\.0\.0\.1|\[::1\]"
     r"|10\.\d{1,3}\.\d{1,3}\.\d{1,3}"
     r"|192\.168\.\d{1,3}\.\d{1,3}"
     r"|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}"
+    r"|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}"
+    r"|[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+    r"|[A-Za-z0-9-]+\.local"
+    r"|[A-Za-z0-9.-]+\.ts\.net"
     r")(:\d+)?$"
 )
