@@ -35,6 +35,7 @@ import asyncio
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from typing import Any
@@ -67,6 +68,26 @@ class Aviso(RuntimeError):
     """Algo que el usuario tiene que arreglar, no una traza."""
 
 
+def muerto(base: str) -> str:
+    """
+    El puerto acepta la conexion y nadie contesta.
+
+    Casi siempre es el mismo caso, y no se adivina mirando: un `uvicorn
+    --reload` de un `make dev` anterior se quedo huerfano. El supervisor
+    conserva el socket y su worker ya no existe, asi que el puerto sigue
+    aceptando conexiones y detras no hay nadie. Desde fuera se parece a un
+    servidor lento, y por eso conviene decir en voz alta que no lo es.
+    """
+    port = base.rsplit(":", 1)[-1].rstrip("/")
+    return (
+        f"{base} acepta la conexion pero no contesta.\n"
+        f"  Suele ser un uvicorn huerfano de un `make dev` anterior: el\n"
+        f"  supervisor conserva el puerto y su worker ya no existe.\n\n"
+        f"  Quien lo tiene:  ss -ltnp 'sport = :{port}'\n"
+        f"  Liberarlo:       kill <pid>  (y vuelve a lanzar make dev)"
+    )
+
+
 # --------------------------------------------------------------------------
 # HTTP
 # --------------------------------------------------------------------------
@@ -88,7 +109,14 @@ def call(
     except urllib.error.HTTPError as exc:
         raw = exc.read()
         return exc.code, json.loads(raw) if raw else {}
+    except TimeoutError as exc:
+        raise Aviso(muerto(base)) from exc
     except urllib.error.URLError as exc:
+        # Un URLError envuelve dos cosas muy distintas: que no haya nadie
+        # detras del puerto y que haya alguien que no conteste. Se separan
+        # porque se arreglan de forma distinta.
+        if isinstance(exc.reason, TimeoutError):
+            raise Aviso(muerto(base)) from exc
         raise Aviso(
             f"No hay nadie escuchando en {base} ({exc.reason}).\n"
             f"  Levanta el servidor primero:  make dev"
@@ -183,10 +211,45 @@ async def keep(ws: Any) -> None:
 # --------------------------------------------------------------------------
 
 
+def wait_for(base: str, seconds: float = 25.0) -> None:
+    """
+    Espera a que la API conteste, sin dar la lata mientras.
+
+    Lanzar `make dev` en una terminal y `make mesa` en la otra a los dos
+    segundos es lo normal, y el servidor tarda un poco mas que eso en
+    arrancar. Rendirse a la primera negativa convertiria una carrera en un
+    error, asi que se insiste un rato — pero solo ante «no hay nadie»: si
+    hay alguien que no contesta, el problema no lo arregla esperar.
+    """
+    deadline = time.monotonic() + seconds
+    avisado = False
+    while True:
+        try:
+            urllib.request.urlopen(f"{base}/api/sessions/catalogue/premises", timeout=8).close()
+            return
+        except urllib.error.HTTPError:
+            return  # contesta, aunque sea para negarse: esta vivo
+        except TimeoutError as exc:
+            raise Aviso(muerto(base)) from exc
+        except urllib.error.URLError as exc:
+            if isinstance(exc.reason, TimeoutError):
+                raise Aviso(muerto(base)) from exc
+            if time.monotonic() >= deadline:
+                raise Aviso(
+                    f"No hay nadie escuchando en {base} ({exc.reason}).\n"
+                    f"  Levanta el servidor primero:  make dev"
+                ) from exc
+            if not avisado:
+                print(f"  Esperando a que {base} arranque…")
+                avisado = True
+            time.sleep(1.0)
+
+
 async def run(args: argparse.Namespace) -> int:
     base = args.api.rstrip("/")
     base_ws = "ws" + base[4:] if base.startswith("http") else base
 
+    wait_for(base)
     you_token, you_email = account(base, "Tu Mismo")
     your_seat = {"role": args.seat, "domain": args.domain, "premises": args.premises}
 

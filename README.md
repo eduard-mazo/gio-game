@@ -100,6 +100,13 @@ make mesa SCENARIO=deriva-nocturna # arranca con guion
 No es una prueba: no comprueba nada ni falla si algo va mal. Es un atajo de
 escritorio, y por eso vive fuera de `make test`.
 
+Si el puerto está ocupado por un `make dev` anterior que se quedó huérfano, los
+objetivos que abren puertos se niegan a arrancar y dicen qué PID lo tiene. Ese
+caso engaña: un `uvicorn --reload` huérfano conserva el socket sin worker
+detrás, así que **acepta la conexión y no contesta ninguna** —desde fuera se
+parece a un servidor lento y no a uno muerto. `make mesa` también lo nombra en
+vez de quedarse colgado.
+
 ### Acceso desde otros dispositivos
 
 Por defecto `HOST=0.0.0.0`, es decir, el servidor escucha en **todas** las

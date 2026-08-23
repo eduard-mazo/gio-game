@@ -74,6 +74,33 @@ define urls
 	@printf "\n"
 endef
 
+# Comprueba que un puerto esta libre y, si no, dice quien lo tiene.
+#
+# Sin esto `make dev` levanta las dos mitades y solo funciona una: uvicorn
+# muere con «Address already in use» y su mensaje se pierde entre el ruido del
+# frontend, asi que te quedas con una interfaz que no habla con nada. Peor
+# todavia si el que ocupa el puerto es un `--reload` huerfano: conserva el
+# socket sin worker detras, acepta conexiones y no contesta ninguna, que desde
+# fuera se parece a un servidor lento y no a un servidor muerto.
+define port_free
+	@busy=$$(ss -ltnH "sport = :$(1)" 2>/dev/null | wc -l); \
+	if [ "$$busy" != "0" ]; then \
+		holder=$$(ss -ltnpH "sport = :$(1)" 2>/dev/null | sed -n 's/.*pid=\([0-9]*\).*/\1/p' | head -1); \
+		printf "\n$(C_WARN)!$(C_RESET) El puerto $(1) ya esta ocupado"; \
+		if [ -n "$$holder" ]; then \
+			printf " por el PID $(C_BOLD)%s$(C_RESET):\n" "$$holder"; \
+			printf "    $(C_DIM)%s$(C_RESET)\n" "$$(ps -o cmd= -p $$holder 2>/dev/null | cut -c1-96)"; \
+			printf "  Suele ser un $(C_INFO)make dev$(C_RESET) anterior que se quedo huerfano. Para liberarlo:\n"; \
+			printf "    $(C_INFO)kill %s$(C_RESET)\n\n" "$$holder"; \
+		else \
+			printf " por un proceso de otro usuario.\n"; \
+			printf "  Miralo con: $(C_INFO)sudo ss -ltnp 'sport = :$(1)'$(C_RESET)\n"; \
+			printf "  O usa otro: $(C_INFO)make $$@ PORT=8001$(C_RESET)\n\n"; \
+		fi; \
+		exit 1; \
+	fi
+endef
+
 # Genera los tipos del protocolo en $(1).
 #
 #   backend/contracts.py -> export_schema.py -> json2ts -> generated.ts
@@ -154,6 +181,8 @@ reinstall: distclean install ## Reinstala todo desde cero
 # =============================================================================
 
 dev: install ## Levanta backend y frontend a la vez (Ctrl-C detiene ambos)
+	$(call port_free,$(PORT))
+	$(call port_free,$(WEB_PORT))
 	$(call urls,Modo desarrollo — interfaz,$(WEB_PORT))
 	@printf "$(C_DIM)  La API escucha aparte en el puerto $(PORT)$(C_RESET)\n\n"
 	@trap 'kill 0' EXIT INT TERM; \
@@ -164,10 +193,12 @@ dev: install ## Levanta backend y frontend a la vez (Ctrl-C detiene ambos)
 	 wait
 
 dev-backend: install-backend ## Solo el backend, con recarga automatica
+	$(call port_free,$(PORT))
 	$(call urls,API,$(PORT))
 	@cd $(BACKEND) && $(UVICORN) main:app --reload --host $(HOST) --port $(PORT)
 
 dev-frontend: install-frontend ## Solo el frontend, con HMR
+	$(call port_free,$(WEB_PORT))
 	$(call urls,Interfaz,$(WEB_PORT))
 	@cd $(FRONTEND) && $(PNPM) run dev --host $(HOST) --port $(WEB_PORT)
 
@@ -193,12 +224,14 @@ embed: build ## Incrusta la SPA compilada dentro del backend
 	@printf "$(C_DIM)  El backend ya sirve la interfaz. Arranca con: make serve$(C_RESET)\n"
 
 serve: embed install-backend ## Compila, incrusta y sirve todo en un solo puerto
+	$(call port_free,$(PORT))
 	$(call urls,Sistema completo,$(PORT))
 	@cd $(BACKEND) && $(UVICORN) main:app --host $(HOST) --port $(PORT)
 
 run: ## Sirve lo ya compilado, sin recompilar
 	@test -f $(STATIC)/index.html \
 		|| { printf "$(C_WARN)!$(C_RESET) No hay frontend embebido. Ejecuta: make embed\n"; exit 1; }
+	$(call port_free,$(PORT))
 	$(call urls,Sistema completo,$(PORT))
 	@cd $(BACKEND) && $(UVICORN) main:app --host $(HOST) --port $(PORT)
 
