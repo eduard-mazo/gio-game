@@ -115,11 +115,24 @@ No es una prueba: no comprueba nada ni falla si algo va mal. Es un atajo de
 escritorio, y por eso vive fuera de `make test`.
 
 Si el puerto está ocupado por un `make dev` anterior que se quedó huérfano, los
-objetivos que abren puertos se niegan a arrancar y dicen qué PID lo tiene. Ese
-caso engaña: un `uvicorn --reload` huérfano conserva el socket sin worker
-detrás, así que **acepta la conexión y no contesta ninguna** —desde fuera se
-parece a un servidor lento y no a uno muerto. `make mesa` también lo nombra en
-vez de quedarse colgado.
+objetivos que abren puertos se niegan a arrancar y mandan a `make free-ports`.
+Ese caso engaña dos veces:
+
+- un `uvicorn --reload` huérfano conserva el socket sin worker detrás, así que
+  **acepta la conexión y no contesta ninguna** — desde fuera se parece a un
+  servidor lento y no a uno muerto;
+- y **`kill` a secas no lo mata.** El supervisor captura SIGTERM, marca que hay
+  que salir y se queda esperando a que termine su worker, que ya está muerto y
+  sin recoger. Espera para siempre. Hace falta SIGKILL, que no se puede
+  capturar ni bloquear.
+
+`make free-ports` manda SIGTERM, da tres segundos y sube a SIGKILL:
+
+```
+▸ Liberando puertos…
+  8000   PID 1254030 (no sale con SIGTERM)  liberado
+  5173   libre
+```
 
 ### Acceso desde otros dispositivos
 

@@ -96,14 +96,21 @@ def muerto(base: str) -> str:
     conserva el socket y su worker ya no existe, asi que el puerto sigue
     aceptando conexiones y detras no hay nadie. Desde fuera se parece a un
     servidor lento, y por eso conviene decir en voz alta que no lo es.
+
+    Y se manda a `make free-ports` en vez de a un `kill`, porque un `kill` a
+    secas NO lo mata: el supervisor captura SIGTERM, marca que hay que salir
+    y se queda esperando a que termine un worker que ya esta muerto. Hace
+    falta SIGKILL, que no se puede capturar.
     """
     port = base.rsplit(":", 1)[-1].rstrip("/")
     return (
         f"{base} acepta la conexion pero no contesta.\n"
         f"  Suele ser un uvicorn huerfano de un `make dev` anterior: el\n"
         f"  supervisor conserva el puerto y su worker ya no existe.\n\n"
-        f"  Quien lo tiene:  ss -ltnp 'sport = :{port}'\n"
-        f"  Liberarlo:       kill <pid>  (y vuelve a lanzar make dev)"
+        f"  Liberarlo:  make free-ports   (un `kill` a secas no lo mata: el\n"
+        f"              supervisor espera a un worker que ya murio, y para eso\n"
+        f"              hace falta SIGKILL)\n"
+        f"  Quien es:   ss -ltnp 'sport = :{port}'"
     )
 
 

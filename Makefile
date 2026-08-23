@@ -82,6 +82,12 @@ endef
 # todavia si el que ocupa el puerto es un `--reload` huerfano: conserva el
 # socket sin worker detras, acepta conexiones y no contesta ninguna, que desde
 # fuera se parece a un servidor lento y no a un servidor muerto.
+#
+# A ese huerfano NO le vale un `kill` a secas. El supervisor de `--reload`
+# captura SIGTERM, marca «hay que salir» y se queda esperando a que termine su
+# worker — que ya esta muerto y sin recoger, asi que espera para siempre. Por
+# eso `make free-ports` manda SIGTERM, da tres segundos y sube a SIGKILL, que
+# no se puede capturar ni bloquear.
 define port_free
 	@busy=$$(ss -ltnH "sport = :$(1)" 2>/dev/null | wc -l); \
 	if [ "$$busy" != "0" ]; then \
@@ -91,7 +97,7 @@ define port_free
 			printf " por el PID $(C_BOLD)%s$(C_RESET):\n" "$$holder"; \
 			printf "    $(C_DIM)%s$(C_RESET)\n" "$$(ps -o cmd= -p $$holder 2>/dev/null | cut -c1-96)"; \
 			printf "  Suele ser un $(C_INFO)make dev$(C_RESET) anterior que se quedo huerfano. Para liberarlo:\n"; \
-			printf "    $(C_INFO)kill %s$(C_RESET)\n\n" "$$holder"; \
+			printf "    $(C_INFO)make free-ports$(C_RESET)\n\n"; \
 		else \
 			printf " por un proceso de otro usuario.\n"; \
 			printf "  Miralo con: $(C_INFO)sudo ss -ltnp 'sport = :$(1)'$(C_RESET)\n"; \
@@ -128,7 +134,7 @@ define gen_contracts
 endef
 
 .PHONY: help install install-backend install-frontend venv dev dev-backend \
-        dev-frontend mesa build embed serve run binary contracts check \
+        dev-frontend mesa free-ports build embed serve run binary contracts check \
         check-backend check-frontend check-contracts typecheck smoke \
         auth-test sessions-test engine-test bus-test protocols-test scenarios-test \
         gio-test test load-test db-backup db-restore broker-passwd db-up db-down db-reset db-shell migrate \
@@ -201,6 +207,22 @@ dev-frontend: install-frontend ## Solo el frontend, con HMR
 	$(call port_free,$(WEB_PORT))
 	$(call urls,Interfaz,$(WEB_PORT))
 	@cd $(FRONTEND) && $(PNPM) run dev --host $(HOST) --port $(WEB_PORT)
+
+free-ports: ## Mata lo que haya quedado ocupando los puertos de desarrollo
+	$(call log,"Liberando puertos…")
+	@for p in $(PORT) $(WEB_PORT); do \
+		pid=$$(ss -ltnpH "sport = :$$p" 2>/dev/null | sed -n 's/.*pid=\([0-9]*\).*/\1/p' | head -1); \
+		if [ -z "$$pid" ]; then printf "  %-6s $(C_DIM)libre$(C_RESET)\n" "$$p"; continue; fi; \
+		printf "  %-6s PID %s" "$$p" "$$pid"; \
+		kill $$pid 2>/dev/null || true; \
+		for i in 1 2 3 4 5 6; do sleep 0.5; if ! kill -0 $$pid 2>/dev/null; then break; fi; done; \
+		if kill -0 $$pid 2>/dev/null; then \
+			printf " $(C_DIM)(no sale con SIGTERM)$(C_RESET)"; \
+			kill -9 $$pid 2>/dev/null || true; sleep 0.5; \
+		fi; \
+		if kill -0 $$pid 2>/dev/null; then printf "  $(C_WARN)sigue vivo$(C_RESET)\n"; \
+		else printf "  $(C_OK)liberado$(C_RESET)\n"; fi; \
+	done
 
 mesa: install-backend ## Llena una partida para probar con un solo navegador
 	$(call log,"Sentando a los demas…")
