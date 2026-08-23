@@ -16,6 +16,7 @@ cuenta que sale impresa y le das a Empezar.
     make mesa                       partida nueva, tu de anfitrion
     make mesa CODE=ABC234           llena una que ya tengas abierta
     make mesa SEAT=comms_operator   elige tu butaca (con DOMAIN si aplica)
+    make mesa COMMS=1               sienta tambien a comunicaciones
 
 Por que tu eres el anfitrion
 ----------------------------
@@ -58,10 +59,28 @@ TABLE: tuple[dict[str, Any], ...] = (
     {"name": "Bruno Campo", "role": "process_operator", "domain": "water"},
     {"name": "Beatriz Campo", "role": "process_operator", "domain": "gas"},
     {"name": "Benito Campo", "role": "process_operator", "domain": "energy"},
-    {"name": "Dora Enlace", "role": "comms_operator"},
     {"name": "Rosa Rincon", "role": "consumer", "premises": "vivienda"},
     {"name": "Taller Elias", "role": "consumer", "premises": "comercio"},
 )
+
+# Comunicaciones NO entra en la mesa por defecto, y es la decision menos
+# obvia de este fichero.
+#
+# En cuanto hay alguien sentado ahi —conectado o no— el enlace de la partida
+# deja de ser directo y pasa a ser MQTT de verdad, que empieza **sin
+# configurar**: no llega un solo dato al centro de control hasta que ese
+# alguien elige protocolo, pone el tema base y ata cada punto. Es la regla
+# que hace que el puesto exista, y esta bien que sea asi.
+#
+# Pero un automata no configura nada. Sentar aqui a un figurante deja el
+# enlace montado a medias para siempre y el centro de control mirando una
+# pantalla en blanco — que es exactamente lo que este guion venia a evitar.
+# Sin nadie en la butaca el enlace directo se queda, que es perfecto y no
+# falla nunca, y el resto de la mesa funciona desde el primer segundo.
+#
+# Con `COMMS=1` se sienta igualmente, para cuando lo que quieras probar sea
+# precisamente un enlace sin montar.
+COMMS_SEAT: dict[str, Any] = {"name": "Dora Enlace", "role": "comms_operator"}
 
 
 class Aviso(RuntimeError):
@@ -278,7 +297,11 @@ async def run(args: argparse.Namespace) -> int:
             await asyncio.sleep(0.4)
             await ws.close()
 
-        for seat in TABLE:
+        mesa = list(TABLE)
+        if args.comms and args.seat != "comms_operator":
+            mesa.append(COMMS_SEAT)
+
+        for seat in mesa:
             label = seat["role"] + (f" · {seat['domain']}" if seat.get("domain") else "")
             token, _ = account(base, seat["name"])
             if not join(base, code, token, seat):
@@ -306,6 +329,15 @@ async def run(args: argparse.Namespace) -> int:
             print("    nadie: la mesa ya estaba llena")
         for label in ocupadas:
             print(f"    {'—':<16}{label}  (ya ocupada)")
+
+        if not args.comms and args.seat != "comms_operator":
+            print()
+            print("  Sin ocupar")
+            print("    comunicaciones  a proposito. Con alguien sentado ahi el enlace pasa")
+            print("                    a MQTT sin configurar y no llega ni un dato al")
+            print("                    centro de control hasta que alguien lo monta — y un")
+            print("                    automata no lo monta. Asi el enlace directo se queda.")
+            print("                    Para probar precisamente eso:  make mesa COMMS=1")
         print()
         print("  Todos confirmados. Entra y dale a Empezar.")
         print("  Ctrl-C levanta la mesa.")
@@ -327,6 +359,12 @@ def main_() -> int:
     parser.add_argument("--domain", default=os.environ.get("DOMAIN", "water") or None)
     parser.add_argument("--premises", default=os.environ.get("PREMISES") or None)
     parser.add_argument("--scenario", default=os.environ.get("SCENARIO") or None)
+    parser.add_argument(
+        "--comms",
+        action="store_true",
+        default=bool(os.environ.get("COMMS")),
+        help="sienta tambien a comunicaciones (deja el enlace sin configurar)",
+    )
     parser.add_argument("--api", default=os.environ.get("API_URL", "http://127.0.0.1:8000"))
     parser.add_argument("--web", default=os.environ.get("WEB_URL", "http://127.0.0.1:5173"))
     args = parser.parse_args()

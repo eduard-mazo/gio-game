@@ -79,7 +79,20 @@ Imprime el código, la URL y la cuenta con la que entrar:
 ```
 
 Entras, le das a **Empezar** y tienes los tres procesos en marcha, el enlace
-montado y siete acometidas sin dar de alta esperando en la cola.
+entregando y siete acometidas sin dar de alta esperando en la cola.
+
+**Comunicaciones se queda vacío a propósito**, y es la decisión menos obvia de
+todo esto. En cuanto hay alguien sentado en esa butaca —conectado o no— el
+enlace de la partida deja de ser directo y pasa a ser MQTT de verdad, que
+empieza *sin configurar*: no llega un solo dato al centro de control hasta que
+ese alguien elige protocolo, pone el tema base y ata cada punto. Es la regla que
+hace que el puesto exista. Pero un autómata no configura nada, así que sentar
+ahí a un figurante deja el enlace a medias para siempre y el centro de control
+mirando una pantalla en blanco. Sin nadie en la butaca, el enlace directo se
+queda y el resto de la mesa funciona desde el primer segundo.
+
+Para probar precisamente un enlace sin montar: `make mesa COMMS=1`, o siéntate
+tú en comunicaciones con `make mesa SEAT=comms_operator`.
 
 **Tú eres el anfitrión** a propósito: el panel del instructor —inyectar
 averías, romper una acometida, meter más automatas— es suyo, y es justo lo que
@@ -94,6 +107,7 @@ dominio. Las variables ajustan el resto:
 make mesa CODE=ABC234              # llena una partida que ya tengas abierta
 make mesa SEAT=comms_operator      # elige tu butaca
 make mesa SEAT=process_operator DOMAIN=gas
+make mesa COMMS=1                  # sienta también a comunicaciones
 make mesa SCENARIO=deriva-nocturna # arranca con guion
 ```
 
