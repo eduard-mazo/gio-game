@@ -38,7 +38,7 @@
  * maciza, con aro— además de por tinta, la hoja de ruta lo repite en
  * texto y la ficha lo escribe entero.
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import HintTip from './HintTip.vue'
 import { useCoarsePointer } from '../composables/usePointerMode'
@@ -116,17 +116,36 @@ const frame = ref<SVGSVGElement | null>(null)
 const rendered = ref(0)
 let observer: ResizeObserver | null = null
 
-onMounted(() => {
-  // Sin `ResizeObserver` no se mide, pero se dibuja igual: `k` se queda en 1
-  // y los rótulos salen pequeños. Un mapa con la letra chica es peor mapa;
-  // una excepción al montar es ninguna pantalla.
-  if (typeof ResizeObserver === 'undefined' || !frame.value) return
-  observer = new ResizeObserver((entries) => {
-    const entry = entries[0]
-    if (entry) rendered.value = entry.contentRect.width
-  })
-  observer.observe(frame.value)
-})
+/**
+ * Se vigila la aparición del SVG, no el montaje del componente.
+ *
+ * Y esa diferencia era el fallo: el `<svg>` cuelga del `v-else`, así que
+ * mientras el plano no ha llegado NO EXISTE. Al montar, un `observe()` no
+ * tiene a qué agarrarse; cuando el plano llega y el elemento aparece, ya no
+ * hay nadie mirando. `rendered` se quedaba en cero, `k` en uno, y el mapa se
+ * dibujaba entero a un tercio de escala: hilos de medio píxel y rótulos de
+ * tres. Está todo ahí y no se ve nada, que es la peor forma de fallar.
+ *
+ * En un monitor no se notaba porque el plano ya estaba pedido antes de abrir
+ * la pestaña, así que al montar el SVG existía. En un móvil, abrir la
+ * pestaña era lo que disparaba la petición.
+ */
+watch(
+  frame,
+  (svg) => {
+    observer?.disconnect()
+    observer = null
+    // Sin `ResizeObserver` se dibuja igual, con la letra pequeña. Una
+    // excepción aquí sería ninguna pantalla, que es peor.
+    if (!svg || typeof ResizeObserver === 'undefined') return
+    observer = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (entry) rendered.value = entry.contentRect.width
+    })
+    observer.observe(svg)
+  },
+  { immediate: true, flush: 'post' },
+)
 
 onBeforeUnmount(() => {
   observer?.disconnect()
@@ -498,8 +517,15 @@ const riverAnchor = computed(() => {
       <div
         class="order-1 flex shrink-0 items-center justify-center overflow-hidden bg-mapa-fondo p-3 lg:order-2 lg:min-h-0 lg:flex-1"
       >
+        <!--
+          La proporción va escrita y no se deja al tamaño intrínseco del
+          `viewBox`: hay navegadores que con `width:100%` y sin alto le dan
+          al SVG una altura de catálogo, o ninguna. Escrita, el hueco sale
+          siempre de las mismas dos cifras que el plano.
+        -->
         <svg
           ref="frame"
+          :style="{ aspectRatio: `${box.width} / ${box.height}` }"
           :viewBox="`0 0 ${box.width} ${box.height}`"
           preserveAspectRatio="xMidYMid meet"
           class="w-full lg:h-full lg:max-h-full lg:w-auto lg:max-w-full"
