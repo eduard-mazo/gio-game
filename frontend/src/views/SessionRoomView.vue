@@ -513,7 +513,7 @@ const statusLabel: Record<string, string> = {
           <ValleyPanel
             v-else-if="seatView === 'mapa'"
             :map="session.valleyMap"
-            :failed="session.valleyMapFailed"
+            :error="session.valleyMapError"
             :frame="session.ami"
             @authorize="session.authorizeMeter"
             @reload="session.loadValleyMap()"

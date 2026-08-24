@@ -48,8 +48,12 @@ import { canvas, polyline, projector, ribbon, ring, riverSide, scaleBar } from '
 
 const props = defineProps<{
   map: ValleyMap | null
-  /** El plano se pidió y no llegó. Es otra pantalla, no la de «sin datos». */
-  failed?: boolean
+  /**
+   * Por qué el plano no llegó. Es otra pantalla, no la de «sin datos», y
+   * lleva el motivo escrito: quien la mira suele estar en otro dispositivo
+   * y lo único que puede contar es lo que ponga aquí.
+   */
+  error?: string | null
   frame: AmiFrame | null
 }>()
 const emit = defineEmits<{
@@ -113,11 +117,15 @@ const rendered = ref(0)
 let observer: ResizeObserver | null = null
 
 onMounted(() => {
+  // Sin `ResizeObserver` no se mide, pero se dibuja igual: `k` se queda en 1
+  // y los rótulos salen pequeños. Un mapa con la letra chica es peor mapa;
+  // una excepción al montar es ninguna pantalla.
+  if (typeof ResizeObserver === 'undefined' || !frame.value) return
   observer = new ResizeObserver((entries) => {
     const entry = entries[0]
     if (entry) rendered.value = entry.contentRect.width
   })
-  if (frame.value) observer.observe(frame.value)
+  observer.observe(frame.value)
 })
 
 onBeforeUnmount(() => {
@@ -404,11 +412,12 @@ const riverAnchor = computed(() => {
       que faltaba era el plano mandaba a buscar el problema al sitio
       equivocado: a comunicaciones, que no tenía nada que ver.
     -->
-    <div v-if="failed && !map" class="flex-1 space-y-3 p-8 text-center">
+    <div v-if="error && !map" class="flex-1 space-y-3 p-8 text-center">
       <p class="font-mono text-sm text-signal-warn">No se pudo cargar el plano del valle.</p>
       <p class="font-mono text-[11px] text-slate-500">
         Las acometidas están; lo que falta es el dibujo sobre el que van.
       </p>
+      <p class="font-mono text-[10px] text-slate-600">{{ error }}</p>
       <button
         type="button"
         class="rounded border border-slate-600 px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-300 transition-colors hover:border-signal-data/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-data"

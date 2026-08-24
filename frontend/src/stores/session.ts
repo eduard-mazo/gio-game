@@ -10,7 +10,7 @@
 import { computed, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 
-import { apiFetch } from '../api/client'
+import { ApiRequestError, apiFetch } from '../api/client'
 import {
   isSessionMessage,
   type AmiFrame,
@@ -137,15 +137,14 @@ export const useSessionStore = defineStore('session', () => {
    */
   const valleyMap = ref<ValleyMap | null>(null)
   /**
-   * Si el plano se pidió y no llegó.
+   * Por qué el plano no llegó, si es que no llegó.
    *
    * Hace falta distinguir «todavía no ha llegado» de «no va a llegar»: son
-   * dos pantallas distintas y una de ellas necesita un botón. Sin esto, un
-   * fallo puntual —el backend reiniciándose, un CORS mal puesto— dejaba la
-   * vista del valle muerta hasta recargar la página entera, diciendo además
-   * que el problema era otro.
+   * dos pantallas distintas y una de ellas necesita un botón. Y hace falta
+   * el motivo escrito, porque quien mira la pantalla suele estar en otro
+   * dispositivo y lo único que puede contar es lo que ponga ahí.
    */
-  const valleyMapFailed = ref(false)
+  const valleyMapError = ref<string | null>(null)
   const status = ref<SessionLinkStatus>('offline')
   const entries = ref<RoomEntry[]>([])
   const lastError = ref<string | null>(null)
@@ -205,9 +204,39 @@ export const useSessionStore = defineStore('session', () => {
     return joined
   }
 
+  /**
+   * Pide un catálogo, insistiendo un poco.
+   *
+   * Los catálogos se piden UNA vez y se guardan, así que un fallo pasajero
+   * no se nota hasta mucho después: la pantalla que los necesitaba se queda
+   * muerta el resto de la sesión y el motivo ya no está a la vista. Y en
+   * desarrollo pasa constantemente, porque `uvicorn --reload` reinicia el
+   * servidor cada vez que se guarda un fichero del backend — cualquier
+   * pantalla que se abriera en ese medio segundo se quedaba sin su catálogo.
+   *
+   * Se reintenta con espera creciente, y solo ante lo que puede arreglarse
+   * esperando: un fallo de red o un 5xx. Un 401 o un 404 no mejoran por
+   * insistir, así que se propagan en el acto.
+   */
+  async function catalogue<T>(path: string, attempts = 4): Promise<T> {
+    let last: unknown
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      try {
+        return await apiFetch<T>(path)
+      } catch (error) {
+        last = error
+        if (error instanceof ApiRequestError && error.status < 500) throw error
+        if (attempt < attempts - 1) {
+          await new Promise((resume) => setTimeout(resume, 400 * 2 ** attempt))
+        }
+      }
+    }
+    throw last
+  }
+
   async function loadScenarios(): Promise<void> {
     if (scenarioCatalogue.value.length) return
-    scenarioCatalogue.value = await apiFetch<ScenarioInfo[]>('/api/sessions/catalogue/scenarios')
+    scenarioCatalogue.value = await catalogue<ScenarioInfo[]>('/api/sessions/catalogue/scenarios')
   }
 
   async function loadDebrief(code: string): Promise<DebriefView> {
@@ -216,30 +245,31 @@ export const useSessionStore = defineStore('session', () => {
 
   async function loadFaultCatalogue(): Promise<void> {
     if (faultCatalogue.value.length) return
-    faultCatalogue.value = await apiFetch<FaultInfo[]>('/api/sessions/catalogue/faults')
+    faultCatalogue.value = await catalogue<FaultInfo[]>('/api/sessions/catalogue/faults')
   }
 
   async function loadPremisesCatalogue(): Promise<void> {
     if (premisesCatalogue.value.length) return
-    premisesCatalogue.value = await apiFetch<PremisesInfo[]>('/api/sessions/catalogue/premises')
+    premisesCatalogue.value = await catalogue<PremisesInfo[]>('/api/sessions/catalogue/premises')
   }
 
   async function loadValleyMap(): Promise<void> {
     if (valleyMap.value) return
     try {
-      valleyMap.value = await apiFetch<ValleyMap>('/api/sessions/catalogue/valle')
-      valleyMapFailed.value = false
-    } catch {
-      // Se traga el error a propósito: quien llama usa `void` y una promesa
-      // rechazada sin dueño no la ve nadie. Lo que se ve es la bandera, que
-      // sí llega a una pantalla.
-      valleyMapFailed.value = true
+      valleyMap.value = await catalogue<ValleyMap>('/api/sessions/catalogue/valle')
+      valleyMapError.value = null
+    } catch (error) {
+      // Se guarda el motivo en vez de propagarlo: quien llama usa `void` y
+      // una promesa rechazada sin dueño no la ve nadie. Y el motivo importa
+      // — «no se ve nada» no se puede arreglar; «404 en /catalogue/valle»,
+      // sí.
+      valleyMapError.value = error instanceof Error ? error.message : 'error desconocido'
     }
   }
 
   async function loadHomeFaultCatalogue(): Promise<void> {
     if (homeFaultCatalogue.value.length) return
-    homeFaultCatalogue.value = await apiFetch<HomeFaultInfo[]>(
+    homeFaultCatalogue.value = await catalogue<HomeFaultInfo[]>(
       '/api/sessions/catalogue/home-faults',
     )
   }
@@ -554,7 +584,7 @@ export const useSessionStore = defineStore('session', () => {
     homeFaultCatalogue,
     scenarioCatalogue,
     valleyMap,
-    valleyMapFailed,
+    valleyMapError,
     loadValleyMap,
     loadFaultCatalogue,
     loadPremisesCatalogue,

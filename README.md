@@ -219,7 +219,13 @@ entra por lo anterior aunque lo parezca), un nombre a secas como `devops`, y
 
 Si tu origen no está en esa lista, el navegador bloquea la respuesta y la SPA lo
 ve como un fallo de red — de ahí el mensaje, que suena a backend caído cuando
-el backend está perfectamente. Compruébalo sin navegador:
+el backend está perfectamente. Los catálogos —escenarios, averías,
+predios, el plano del valle— se piden una vez y se guardan, así que un fallo
+pasajero no se nota hasta mucho después: la pantalla que los necesitaba se
+queda vacía el resto de la sesión. En desarrollo pasa con facilidad, porque
+`uvicorn --reload` reinicia el servidor cada vez que se guarda un fichero del
+backend. Se reintentan con espera creciente, y la vista del valle escribe el
+motivo en pantalla si aun así no llega. Compruébalo sin navegador:
 
 ```bash
 curl -si -H "Origin: http://devops:5173" \
