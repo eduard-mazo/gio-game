@@ -136,6 +136,16 @@ export const useSessionStore = defineStore('session', () => {
    * mandarlo con cada trama sería repetirlo cinco veces por segundo.
    */
   const valleyMap = ref<ValleyMap | null>(null)
+  /**
+   * Si el plano se pidió y no llegó.
+   *
+   * Hace falta distinguir «todavía no ha llegado» de «no va a llegar»: son
+   * dos pantallas distintas y una de ellas necesita un botón. Sin esto, un
+   * fallo puntual —el backend reiniciándose, un CORS mal puesto— dejaba la
+   * vista del valle muerta hasta recargar la página entera, diciendo además
+   * que el problema era otro.
+   */
+  const valleyMapFailed = ref(false)
   const status = ref<SessionLinkStatus>('offline')
   const entries = ref<RoomEntry[]>([])
   const lastError = ref<string | null>(null)
@@ -216,7 +226,15 @@ export const useSessionStore = defineStore('session', () => {
 
   async function loadValleyMap(): Promise<void> {
     if (valleyMap.value) return
-    valleyMap.value = await apiFetch<ValleyMap>('/api/sessions/catalogue/valle')
+    try {
+      valleyMap.value = await apiFetch<ValleyMap>('/api/sessions/catalogue/valle')
+      valleyMapFailed.value = false
+    } catch {
+      // Se traga el error a propósito: quien llama usa `void` y una promesa
+      // rechazada sin dueño no la ve nadie. Lo que se ve es la bandera, que
+      // sí llega a una pantalla.
+      valleyMapFailed.value = true
+    }
   }
 
   async function loadHomeFaultCatalogue(): Promise<void> {
@@ -536,6 +554,7 @@ export const useSessionStore = defineStore('session', () => {
     homeFaultCatalogue,
     scenarioCatalogue,
     valleyMap,
+    valleyMapFailed,
     loadValleyMap,
     loadFaultCatalogue,
     loadPremisesCatalogue,

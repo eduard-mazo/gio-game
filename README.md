@@ -81,18 +81,31 @@ Imprime el código, la URL y la cuenta con la que entrar:
 Entras, le das a **Empezar** y tienes los tres procesos en marcha, el enlace
 entregando y siete acometidas sin dar de alta esperando en la cola.
 
-**Comunicaciones se queda vacío a propósito**, y es la decisión menos obvia de
-todo esto. En cuanto hay alguien sentado en esa butaca —conectado o no— el
-enlace de la partida deja de ser directo y pasa a ser MQTT de verdad, que
-empieza *sin configurar*: no llega un solo dato al centro de control hasta que
-ese alguien elige protocolo, pone el tema base y ata cada punto. Es la regla que
-hace que el puesto exista. Pero un autómata no configura nada, así que sentar
-ahí a un figurante deja el enlace a medias para siempre y el centro de control
-mirando una pantalla en blanco. Sin nadie en la butaca, el enlace directo se
-queda y el resto de la mesa funciona desde el primer segundo.
+**Comunicaciones es la única butaca cuyo figurante trabaja**, y no es un
+capricho: esa butaca cambia la partida por los dos lados.
 
-Para probar precisamente un enlace sin montar: `make mesa COMMS=1`, o siéntate
-tú en comunicaciones con `make mesa SEAT=comms_operator`.
+- En cuanto hay alguien sentado —conectado o no— el enlace deja de ser directo
+  y pasa a MQTT de verdad, que empieza *sin configurar*: no llega un dato al
+  centro de control hasta que alguien pone el tema base.
+- Y **solo desde ahí se enrutan los medidores**. Sin nadie en la butaca, el
+  centro de control no ve una sola acometida en toda la partida, por muchos
+  usuarios que haya en la mesa.
+
+Las dos mitades se sostienen: dejarla vacía mata la medida avanzada, sentar a
+un pasmarote mata el enlace. Así que Dora monta el enlace y enruta las altas,
+leyendo la pantalla igual que un jugador — el tema base sale de la lista de
+puntos que el centro de control espera recibir. Lo va contando por la terminal:
+
+```
+    comunicaciones  enlace water sobre irs/5wcdpw/water
+    comunicaciones  enrutado NIU 4279014334 · Rosa Rincon
+```
+
+Lo que **no** hace es dar de alta a nadie: esa decisión es del centro de
+control, o sea tuya, y es la que el ejercicio viene a plantear.
+
+Con `make mesa COMMS=off` la butaca se queda libre, para hacer tú ese trabajo
+desde otro sitio o para ver qué pasa cuando nadie lo hace.
 
 **Tú eres el anfitrión** a propósito: el panel del instructor —inyectar
 averías, romper una acometida, meter más automatas— es suyo, y es justo lo que
@@ -107,7 +120,7 @@ dominio. Las variables ajustan el resto:
 make mesa CODE=ABC234              # llena una partida que ya tengas abierta
 make mesa SEAT=comms_operator      # elige tu butaca
 make mesa SEAT=process_operator DOMAIN=gas
-make mesa COMMS=1                  # sienta también a comunicaciones
+make mesa COMMS=off                # deja comunicaciones libre (nadie enruta)
 make mesa SCENARIO=deriva-nocturna # arranca con guion
 ```
 

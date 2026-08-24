@@ -46,8 +46,16 @@ import type { AmiFrame, BarrioBalance, Domain, MeterView, ValleyMap } from '../c
 import { DOMAIN_LABELS, METER_STATE_LABELS, lossVerdict } from '../lib/labels'
 import { canvas, polyline, projector, ribbon, ring, riverSide, scaleBar } from '../lib/valle'
 
-const props = defineProps<{ map: ValleyMap | null; frame: AmiFrame | null }>()
-const emit = defineEmits<{ (e: 'authorize', niu: string, allow: boolean): void }>()
+const props = defineProps<{
+  map: ValleyMap | null
+  /** El plano se pidió y no llegó. Es otra pantalla, no la de «sin datos». */
+  failed?: boolean
+  frame: AmiFrame | null
+}>()
+const emit = defineEmits<{
+  (e: 'authorize', niu: string, allow: boolean): void
+  (e: 'reload'): void
+}>()
 
 const ORDER: readonly Domain[] = ['energy', 'water', 'gas']
 
@@ -390,7 +398,31 @@ const riverAnchor = computed(() => {
       </div>
     </header>
 
-    <div v-if="!map || !frame" class="flex-1 p-8 text-center font-mono text-sm text-slate-600">
+    <!--
+      Tres razones distintas para no poder dibujar, y tres mensajes. El de
+      antes decía «sin acometidas» pasara lo que pasara, así que cuando el
+      que faltaba era el plano mandaba a buscar el problema al sitio
+      equivocado: a comunicaciones, que no tenía nada que ver.
+    -->
+    <div v-if="failed && !map" class="flex-1 space-y-3 p-8 text-center">
+      <p class="font-mono text-sm text-signal-warn">No se pudo cargar el plano del valle.</p>
+      <p class="font-mono text-[11px] text-slate-500">
+        Las acometidas están; lo que falta es el dibujo sobre el que van.
+      </p>
+      <button
+        type="button"
+        class="rounded border border-slate-600 px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-slate-300 transition-colors hover:border-signal-data/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-data"
+        @click="emit('reload')"
+      >
+        Reintentar
+      </button>
+    </div>
+
+    <div v-else-if="!map" class="flex-1 p-8 text-center font-mono text-sm text-slate-600">
+      Cargando el plano del valle…
+    </div>
+
+    <div v-else-if="!frame" class="flex-1 p-8 text-center font-mono text-sm text-slate-600">
       Sin acometidas todavía. Comunicaciones tiene que enrutarlas.
     </div>
 

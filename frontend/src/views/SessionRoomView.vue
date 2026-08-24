@@ -117,7 +117,23 @@ void session.connect(code)
 void session.loadFaultCatalogue()
 void session.loadPremisesCatalogue()
 void session.loadHomeFaultCatalogue()
-void session.loadValleyMap()
+
+/**
+ * El plano del valle se pide al abrir su pestaña, no al entrar en la sala.
+ *
+ * Dos motivos. Uno, que solo lo mira el centro de control: cargarlo para un
+ * operario de campo es tráfico que nadie va a ver. Y dos, el importante: si
+ * la petición falla —el backend reiniciándose, un CORS mal puesto— pedirla
+ * una sola vez al montar la vista dejaba esa pantalla muerta hasta recargar
+ * la página. Volver a la pestaña vuelve a intentarlo.
+ */
+watch(
+  seatView,
+  (vista) => {
+    if (vista === 'mapa') void session.loadValleyMap()
+  },
+  { immediate: true },
+)
 
 /** Vuelve al vestíbulo cuando el anfitrión cierra la partida. */
 watch(
@@ -497,8 +513,10 @@ const statusLabel: Record<string, string> = {
           <ValleyPanel
             v-else-if="seatView === 'mapa'"
             :map="session.valleyMap"
+            :failed="session.valleyMapFailed"
             :frame="session.ami"
             @authorize="session.authorizeMeter"
+            @reload="session.loadValleyMap()"
           />
           <!-- El historiador. No recibe nada por el socket de la partida:
                consulta por HTTP, porque pregunta por lo que ya paso. -->

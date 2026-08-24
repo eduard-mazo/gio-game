@@ -101,8 +101,29 @@ watch(
 
 const analog = computed(() => props.frame?.tags.filter((t) => t.kind === 'analog') ?? [])
 
-/* Mismo umbral que aplica el servidor: el doble del periodo esperado. */
-const staleAfter = computed(() => (props.frame?.link.expected_period ?? 0.2) * 2)
+/**
+ * Cuándo esta pantalla da un dato por viejo.
+ *
+ * El servidor usa el doble del periodo esperado, que para el enlace directo
+ * son 0,4 s. Aquí ese mismo número no vale, y copiarlo era el error: entre
+ * el sello de origen y esta pantalla hay una red y un navegador, así que
+ * cualquier tirón de 400 ms —una pestaña que el navegador ralentiza, medio
+ * segundo de latencia en un túnel— pintaba de naranja media consola y se
+ * normalizaba sola un segundo después.
+ *
+ * Esta comprobación no está para repetir la regla de calidad del enlace:
+ * eso ya lo hace el servidor, que sí ve el enlace. Está de red de seguridad
+ * para cuando deja de llegar TODO —el enlace muere, el servidor se cae, la
+ * partida se pausa— y la última foto se quedaría diciendo «buena» para
+ * siempre. Para eso, dos segundos de suelo sobran y no delatan al mensajero.
+ *
+ * Y no es cosmético: una consola que grita cuando no pasa nada enseña a no
+ * mirar el color, que es justo lo contrario de lo que este puesto entrena.
+ */
+const CLIENT_STALE_FLOOR = 2
+const staleAfter = computed(() =>
+  Math.max((props.frame?.link.expected_period ?? 0.2) * 2, CLIENT_STALE_FLOOR),
+)
 
 /** Alarmas que exigen atención: activas o repuestas sin reconocer. */
 const pending = computed(

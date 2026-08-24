@@ -16,7 +16,7 @@ cuenta que sale impresa y le das a Empezar.
     make mesa                       partida nueva, tu de anfitrion
     make mesa CODE=ABC234           llena una que ya tengas abierta
     make mesa SEAT=comms_operator   elige tu butaca (con DOMAIN si aplica)
-    make mesa COMMS=1               sienta tambien a comunicaciones
+    make mesa COMMS=off             deja comunicaciones libre (nadie enruta)
 
 Por que tu eres el anfitrion
 ----------------------------
@@ -63,23 +63,24 @@ TABLE: tuple[dict[str, Any], ...] = (
     {"name": "Taller Elias", "role": "consumer", "premises": "comercio"},
 )
 
-# Comunicaciones NO entra en la mesa por defecto, y es la decision menos
-# obvia de este fichero.
+# Comunicaciones es la butaca que mas cambia la partida, y por eso su
+# figurante es el unico que TRABAJA en vez de solo ocupar sitio.
 #
-# En cuanto hay alguien sentado ahi —conectado o no— el enlace de la partida
-# deja de ser directo y pasa a ser MQTT de verdad, que empieza **sin
-# configurar**: no llega un solo dato al centro de control hasta que ese
-# alguien elige protocolo, pone el tema base y ata cada punto. Es la regla
-# que hace que el puesto exista, y esta bien que sea asi.
+# En cuanto hay alguien sentado ahi —conectado o no— el enlace deja de ser
+# directo y pasa a MQTT de verdad, que empieza sin configurar: no llega un
+# solo dato al centro de control hasta que alguien pone el tema base. Y solo
+# desde esa butaca se enrutan los medidores, asi que sin ella el centro de
+# control no ve NUNCA una acometida, por muchos usuarios que haya.
 #
-# Pero un automata no configura nada. Sentar aqui a un figurante deja el
-# enlace montado a medias para siempre y el centro de control mirando una
-# pantalla en blanco — que es exactamente lo que este guion venia a evitar.
-# Sin nadie en la butaca el enlace directo se queda, que es perfecto y no
-# falla nunca, y el resto de la mesa funciona desde el primer segundo.
+# Las dos mitades se sostienen: dejarla vacia mata la medida avanzada,
+# sentar a un pasmarote mata el enlace. Asi que Dora monta el enlace y
+# enruta las altas, que es exactamente lo que hace el puesto — y lo hace
+# leyendo la pantalla, no por la puerta de atras: el tema base sale de la
+# lista de puntos que el centro de control espera recibir, que es la misma
+# que mira un jugador.
 #
-# Con `COMMS=1` se sienta igualmente, para cuando lo que quieras probar sea
-# precisamente un enlace sin montar.
+# Con `COMMS=off` se deja libre, para hacer tu ese trabajo desde otra
+# butaca o para ver que pasa cuando nadie lo hace.
 COMMS_SEAT: dict[str, Any] = {"name": "Dora Enlace", "role": "comms_operator"}
 
 
@@ -234,6 +235,58 @@ async def keep(ws: Any) -> None:
         pass
 
 
+async def operate_comms(ws: Any, report: list[str]) -> None:
+    """
+    Hace el trabajo del puesto de comunicaciones: monta el enlace y enruta.
+
+    Monta el enlace leyendo la consola, igual que un jugador. Cada punto que
+    el centro de control espera viene con su direccion completa —
+    `irs/<codigo>/<dominio>/<sufijo>`— y el tema base es esa direccion sin el
+    ultimo tramo. Los sufijos ya vienen bien por defecto, asi que con el tema
+    base puesto el enlace entrega.
+
+    Y enruta cada medidor anunciado. Enrutar es suscribir la cabecera a su
+    tema: hasta que pasa, el equipo publica al vacio y el centro de control
+    no puede ni descubrirlo. Sin esto la consola de medida avanzada se queda
+    vacia toda la partida por muchos usuarios que haya en la mesa.
+
+    Lo que NO hace es dar de alta a nadie. Esa decision es del centro de
+    control, o sea tuya, y es la que el ejercicio viene a plantear.
+    """
+    montados: set[str] = set()
+    enrutados: set[str] = set()
+    try:
+        async for raw in ws:
+            message = json.loads(raw)
+            kind = message.get("type")
+
+            if kind == "session.comms" and message["domain"] not in montados:
+                expected = message.get("expected") or []
+                if not expected:
+                    continue
+                base = expected[0]["address"].rsplit("/", 1)[0]
+                await ws.send(json.dumps({
+                    "action": "configure_link",
+                    "domain": message["domain"],
+                    "settings": {"base_topic": base},
+                    "bindings": {},
+                }))
+                montados.add(message["domain"])
+                report.append(f"enlace {message['domain']} sobre {base}")
+
+            elif kind == "session.enrolment":
+                for meter in message.get("announced", []):
+                    if meter["niu"] in enrutados:
+                        continue
+                    enrutados.add(meter["niu"])
+                    await ws.send(json.dumps({
+                        "action": "route_meter", "niu": meter["niu"],
+                    }))
+                    report.append(f"enrutado NIU {meter['niu']} · {meter['display_name']}")
+    except Exception:
+        pass
+
+
 # --------------------------------------------------------------------------
 
 
@@ -269,6 +322,22 @@ def wait_for(base: str, seconds: float = 25.0) -> None:
                 print(f"  Esperando a que {base} arranque…")
                 avisado = True
             time.sleep(1.0)
+
+
+async def narrate(report: list[str]) -> None:
+    """
+    Va contando lo que hace comunicaciones, segun lo hace.
+
+    Sin esto la mesa parece quieta mientras por debajo se monta el enlace y
+    se enrutan las altas, y quien mira la terminal no sabe si tiene que
+    esperar o si algo se ha colgado.
+    """
+    dicho = 0
+    while True:
+        await asyncio.sleep(0.5)
+        while dicho < len(report):
+            print(f"    comunicaciones  {report[dicho]}")
+            dicho += 1
 
 
 async def run(args: argparse.Namespace) -> int:
@@ -307,6 +376,7 @@ async def run(args: argparse.Namespace) -> int:
         mesa = list(TABLE)
         if args.comms and args.seat != "comms_operator":
             mesa.append(COMMS_SEAT)
+        comms_ws: Any = None
 
         for seat in mesa:
             label = seat["role"] + (f" · {seat['domain']}" if seat.get("domain") else "")
@@ -314,7 +384,10 @@ async def run(args: argparse.Namespace) -> int:
             if not join(base, code, token, seat):
                 ocupadas.append(label)
                 continue
-            sockets.append(await sit(base, base_ws, code, token, seat))
+            ws = await sit(base, base_ws, code, token, seat)
+            sockets.append(ws)
+            if seat["role"] == "comms_operator":
+                comms_ws = ws
             seated.append(f"{seat['name']:<16}{label}")
             # Un respiro entre altas: el servidor difunde el estado entero a
             # cada cambio y encadenarlos sin pausa solo produce ruido.
@@ -340,17 +413,22 @@ async def run(args: argparse.Namespace) -> int:
         if not args.comms and args.seat != "comms_operator":
             print()
             print("  Sin ocupar")
-            print("    comunicaciones  a proposito. Con alguien sentado ahi el enlace pasa")
-            print("                    a MQTT sin configurar y no llega ni un dato al")
-            print("                    centro de control hasta que alguien lo monta — y un")
-            print("                    automata no lo monta. Asi el enlace directo se queda.")
-            print("                    Para probar precisamente eso:  make mesa COMMS=1")
+            print("    comunicaciones  libre, como pediste. El enlace se queda directo —que")
+            print("                    no falla nunca— pero NADIE enruta, asi que el centro")
+            print("                    de control no vera ni una acometida en toda la")
+            print("                    partida. Enrutar es solo de esa butaca.")
         print()
         print("  Todos confirmados. Entra y dale a Empezar.")
         print("  Ctrl-C levanta la mesa.")
         print()
 
-        await asyncio.gather(*(keep(ws) for ws in sockets))
+        # Dora escucha de otra forma: los demas solo mantienen el socket vivo,
+        # ella lee la consola y actua sobre lo que ve.
+        trabajo: list[str] = []
+        tareas = [operate_comms(ws, trabajo) if ws is comms_ws else keep(ws) for ws in sockets]
+        if comms_ws is not None:
+            tareas.append(narrate(trabajo))
+        await asyncio.gather(*tareas)
     except asyncio.CancelledError:
         pass
     finally:
@@ -366,11 +444,13 @@ def main_() -> int:
     parser.add_argument("--domain", default=os.environ.get("DOMAIN", "water") or None)
     parser.add_argument("--premises", default=os.environ.get("PREMISES") or None)
     parser.add_argument("--scenario", default=os.environ.get("SCENARIO") or None)
+    # Sentada por defecto: sin ella nadie enruta y la medida avanzada se
+    # queda vacia. `COMMS=off` la deja libre.
     parser.add_argument(
         "--comms",
-        action="store_true",
-        default=bool(os.environ.get("COMMS")),
-        help="sienta tambien a comunicaciones (deja el enlace sin configurar)",
+        default=os.environ.get("COMMS", "on").lower() not in ("0", "off", "no", "false"),
+        action=argparse.BooleanOptionalAction,
+        help="sienta a comunicaciones, que monta el enlace y enruta las altas",
     )
     parser.add_argument("--api", default=os.environ.get("API_URL", "http://127.0.0.1:8000"))
     parser.add_argument("--web", default=os.environ.get("WEB_URL", "http://127.0.0.1:5173"))
